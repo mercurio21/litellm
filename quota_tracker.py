@@ -9,6 +9,7 @@ Loaded as a callback (litellm_settings.callbacks). It also registers:
   GET /quota      JSON, master key or admin UI session
   GET /ui/quota   one-page view for the admin
 """
+import re
 import time
 
 from litellm._logging import verbose_proxy_logger
@@ -34,44 +35,45 @@ def _f(v):
 
 
 def _label(minutes):
-    """5h / 7d for the usual windows, otherwise the real length (e.g. the 30d window of the ChatGPT go plan)."""
-    if not minutes:
-        return None
+    """Name a window by the length the provider reports."""
     m = int(minutes)
-    if m == 300:
-        return "5h"
-    if m == 10080:
-        return "7d"
-    return f"{m // 1440}d" if m % 1440 == 0 else f"{m // 60}h" if m % 60 == 0 else f"{m}m"
+    if m % 1440 == 0:
+        return f"{m // 1440}d"
+    return f"{m // 60}h" if m % 60 == 0 else f"{m}m"
+
+
+_ANTHROPIC = re.compile(r"^anthropic-ratelimit-unified-(.+)-utilization$")
 
 
 def parse_quota(headers: dict, now: float | None = None) -> dict | None:
-    """Return {provider, windows:[{label, used_pct, resets_at}], updated_at}, or None without quota headers."""
+    """Return {provider, windows:[{label, used_pct, resets_at}], updated_at}, or None without quota headers.
+
+    Nothing is assumed about plans: a window is returned only if the response reports it,
+    and it is labelled with what the response says.
+    """
     now = time.time() if now is None else now
     h = _norm(headers)
     windows = []
-    for lbl in ("5h", "7d"):
-        u = _f(h.get(f"anthropic-ratelimit-unified-{lbl}-utilization"))
-        if u is not None:
-            r = _f(h.get(f"anthropic-ratelimit-unified-{lbl}-reset"))
-            windows.append({"label": lbl, "used_pct": round(u * 100, 1), "resets_at": int(r) if r else None})
+    for k in h:
+        m = _ANTHROPIC.match(k)
+        u = _f(h[k]) if m else None
+        if u is None:
+            continue
+        r = _f(h.get(f"anthropic-ratelimit-unified-{m.group(1)}-reset"))
+        windows.append({"label": m.group(1), "used_pct": round(u * 100, 1), "resets_at": int(r) if r else None})
     if windows:
         return {"provider": "anthropic", "windows": windows, "updated_at": int(now)}
-    for slot, default in (("primary", "5h"), ("secondary", "7d")):
+    for slot in ("primary", "secondary"):
         p = _f(h.get(f"x-codex-{slot}-used-percent"))
-        if p is None:
+        wm = _f(h.get(f"x-codex-{slot}-window-minutes"))
+        if p is None or wm == 0:  # absent, or reported as an empty slot
             continue
         after = _f(h.get(f"x-codex-{slot}-reset-after-seconds"))
-        wm = _f(h.get(f"x-codex-{slot}-window-minutes"))
-        if wm == 0:  # slot not used by this plan (e.g. "go" has only one window)
-            continue
-        lbl = _label(wm) or default
         windows.append(
-            {"label": lbl, "used_pct": round(p, 1), "resets_at": int(now + after) if after is not None else None}
+            {"label": _label(wm) if wm else "лимит", "used_pct": round(p, 1),
+             "resets_at": int(now + after) if after is not None else None}
         )
-    if windows:
-        return {"provider": "chatgpt", "windows": windows, "updated_at": int(now)}
-    return None
+    return {"provider": "chatgpt", "windows": windows, "updated_at": int(now)} if windows else None
 
 
 def _headers_of(kwargs, response_obj) -> dict:

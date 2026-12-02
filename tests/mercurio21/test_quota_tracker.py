@@ -114,14 +114,33 @@ def test_page_is_frameable_by_same_origin_only():
     assert "/quota" in qt._PAGE
 
 
-def test_codex_go_plan_single_30d_window():
-    h = {
-        "llm_provider-x-codex-primary-used-percent": "0",
-        "llm_provider-x-codex-primary-window-minutes": "43200",
-        "llm_provider-x-codex-primary-reset-after-seconds": "2568092",
-        "llm_provider-x-codex-secondary-used-percent": "0",
-        "llm_provider-x-codex-secondary-window-minutes": "0",
-        "llm_provider-x-codex-secondary-reset-after-seconds": "0",
-    }
-    q = qt.parse_quota(h, now=1000.0)
-    assert [(w["label"], w["resets_at"]) for w in q["windows"]] == [("30d", 1000 + 2568092)]
+def _codex(**kw):
+    return {f"llm_provider-x-codex-{k.replace('_', '-')}": str(v) for k, v in kw.items()}
+
+
+def test_codex_only_reported_windows():
+    q = qt.parse_quota(_codex(primary_used_percent=0, primary_window_minutes=43200,
+                              primary_reset_after_seconds=100, secondary_used_percent=0,
+                              secondary_window_minutes=0), now=1000.0)
+    assert [(w["label"], w["resets_at"]) for w in q["windows"]] == [("30d", 1100)]
+
+
+def test_codex_labels_come_from_reported_length():
+    q = qt.parse_quota(_codex(primary_used_percent=1, primary_window_minutes=300,
+                              secondary_used_percent=2, secondary_window_minutes=4320), now=0.0)
+    assert [w["label"] for w in q["windows"]] == ["5h", "3d"]
+
+
+def test_codex_unknown_length_is_not_guessed():
+    q = qt.parse_quota(_codex(primary_used_percent=1), now=0.0)
+    assert [w["label"] for w in q["windows"]] == ["лимит"]
+
+
+def test_codex_without_windows_is_ignored():
+    assert qt.parse_quota(_codex(plan_type="any"), now=0.0) is None
+
+
+def test_anthropic_reports_only_present_windows():
+    q = qt.parse_quota({"anthropic-ratelimit-unified-7d-utilization": "0.5",
+                        "anthropic-ratelimit-unified-7d-reset": "99"}, now=0.0)
+    assert [(w["label"], w["used_pct"]) for w in q["windows"]] == [("7d", 50.0)]
