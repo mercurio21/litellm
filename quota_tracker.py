@@ -167,21 +167,43 @@ def _authorized(request) -> bool:
         return False
 
 
-_PAGE = """<!doctype html><meta charset=utf-8><title>Квоты провайдеров</title>
-<style>body{font:14px system-ui;margin:2rem;max-width:760px}h1{font-size:18px}
-.c{margin:18px 0}.n{font-weight:600;word-break:break-all}.b{height:10px;background:#e5e7eb;border-radius:5px;overflow:hidden;margin:2px 0 8px}
-.b i{display:block;height:100%;background:#16a34a}.b i.w{background:#f59e0b}.b i.d{background:#dc2626}
-.m{color:#6b7280;font-size:12px}</style><h1>Квоты провайдеров</h1><div id=r>…</div>
+_PAGE = """<!doctype html><html lang=ru><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>Квоты провайдеров</title>
+<style>
+:root{--bg:#fff;--fg:#0b1220;--card:#fff;--muted:#f3f4f6;--mfg:#6b7280;--border:#e5e7eb;--ok:#15803d;--warn:#b45309;--bad:#dc2626;--r:.5rem}
+@media(prefers-color-scheme:dark){:root{--bg:#3d3d3d;--fg:#f4f4f5;--card:#3d3d3d;--muted:#2a2a2a;--mfg:#c4c4c8;--border:#52525b;--ok:#4ade80;--warn:#fbbf24;--bad:#f87171}}
+*{box-sizing:border-box}
+body{margin:0;padding:24px;background:var(--bg);color:var(--fg);font:14px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+h1{font-size:20px;font-weight:600;margin:0 0 4px}.sub{color:var(--mfg);font-size:13px;margin:0 0 20px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:16px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:var(--r);padding:16px}
+.head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px}
+.name{font-weight:600;word-break:break-all}
+.tag{font-size:12px;padding:2px 8px;border-radius:999px;background:var(--muted);color:var(--mfg);white-space:nowrap}
+.row{display:flex;justify-content:space-between;font-size:13px;margin-top:10px}.row b{font-weight:600}.row span{color:var(--mfg)}
+.bar{height:8px;background:var(--muted);border-radius:999px;overflow:hidden;margin-top:6px}
+.bar i{display:block;height:100%;border-radius:999px;background:var(--ok)}.bar i.w{background:var(--warn)}.bar i.d{background:var(--bad)}
+.foot{margin-top:14px;font-size:12px;color:var(--mfg)}
+.empty{color:var(--mfg);padding:32px;text-align:center;border:1px dashed var(--border);border-radius:var(--r)}
+</style>
+<h1>Квоты провайдеров</h1><p class=sub>Остаток подписки по каждому credential. Обновляется по мере запросов.</p>
+<div id=r class=grid></div>
 <script>
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const f=t=>t?new Date(t*1000).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'—';
+const P={anthropic:'Anthropic',chatgpt:'ChatGPT'};
 fetch('/quota',{credentials:'same-origin'}).then(r=>r.json()).then(d=>{
- document.getElementById('r').innerHTML=(d.credentials||[]).map(c=>`<div class=c><div class=n>${esc(c.name)} <span class=m>${esc(c.provider)}</span></div>`+
-  c.windows.map(w=>`<div class=m>${esc(w.label)}: ${w.used_pct}% · сброс ${f(w.resets_at)}</div>
-  <div class=b><i class="${w.used_pct>=90?'d':w.used_pct>=70?'w':''}" style="width:${Math.min(w.used_pct,100)}%"></i></div>`).join('')+
-  `<div class=m>обновлено ${f(c.updated_at)}</div></div>`).join('')||'Данных пока нет';
+ const el=document.getElementById('r'),cs=d.credentials||[];
+ if(!cs.length){el.outerHTML='<div class=empty>Данных пока нет — они появятся после первых запросов</div>';return}
+ el.innerHTML=cs.map(c=>`<div class=card><div class=head><span class=name>${esc(c.name)}</span><span class=tag>${esc(P[c.provider]||c.provider)}</span></div>`+
+  c.windows.map(w=>{const u=Math.min(Math.max(w.used_pct,0),100);return `<div class=row><b>${esc(w.label)}</b><span>${w.used_pct}% · сброс ${f(w.resets_at)}</span></div>
+  <div class=bar><i class="${u>=90?'d':u>=70?'w':''}" style="width:${u}%"></i></div>`}).join('')+
+  `<div class=foot>обновлено ${f(c.updated_at)}</div></div>`).join('');
 });
 </script>"""
+
+# the admin UI embeds this page in an iframe (general_settings.plugins) from the same origin
+_FRAME_HEADERS = {"X-Frame-Options": "SAMEORIGIN", "Content-Security-Policy": "frame-ancestors 'self'"}
 
 
 def _install(tracker: "QuotaTracker") -> None:
@@ -199,7 +221,7 @@ def _install(tracker: "QuotaTracker") -> None:
     async def quota_page(request):
         if not _authorized(request):
             return HTMLResponse("unauthorized", status_code=401)
-        return HTMLResponse(_PAGE)
+        return HTMLResponse(_PAGE, headers=_FRAME_HEADERS)
 
     if any(getattr(r, "name", "") == "quota_page" for r in app.router.routes):
         return

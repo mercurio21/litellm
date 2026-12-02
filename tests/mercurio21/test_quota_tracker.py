@@ -106,3 +106,9 @@ def test_authorized(monkeypatch):
     assert not qt._authorized(req())
     assert not qt._authorized(req({"authorization": "Bearer nope"}))
     assert not qt._authorized(req(c={"token": jwt.encode({}, "other", algorithm="HS256")}))
+
+
+def test_page_is_frameable_by_same_origin_only():
+    assert qt._FRAME_HEADERS["X-Frame-Options"] == "SAMEORIGIN"
+    assert "frame-ancestors 'self'" in qt._FRAME_HEADERS["Content-Security-Policy"]
+    assert "/quota" in qt._PAGE
