@@ -35,7 +35,7 @@ def _f(v):
 
 
 def _label(minutes):
-    """Name a window by its real length: 5h, 7d, 30d ... (never guessed from the slot)."""
+    """Name a window by the length the provider reports."""
     m = int(minutes)
     if m % 1440 == 0:
         return f"{m // 1440}d"
@@ -45,15 +45,11 @@ def _label(minutes):
 _ANTHROPIC = re.compile(r"^anthropic-ratelimit-unified-(.+)-utilization$")
 
 
-def _order(w):
-    return (w["_len"] is None, w["_len"] or 0, w["label"])
-
-
 def parse_quota(headers: dict, now: float | None = None) -> dict | None:
-    """Return {provider, plan?, windows:[{label, used_pct, resets_at}], updated_at}, or None without quota headers.
+    """Return {provider, windows:[{label, used_pct, resets_at}], updated_at}, or None without quota headers.
 
-    Only windows the provider actually reports are returned, so plans with a single window
-    (ChatGPT go: 30d, ultra: 7d only) are shown as they are; windows may change at any time.
+    Nothing is assumed about plans: a window is returned only if the response reports it,
+    and it is labelled with what the response says.
     """
     now = time.time() if now is None else now
     h = _norm(headers)
@@ -63,35 +59,21 @@ def parse_quota(headers: dict, now: float | None = None) -> dict | None:
         u = _f(h[k]) if m else None
         if u is None:
             continue
-        lbl = m.group(1)
-        r = _f(h.get(f"anthropic-ratelimit-unified-{lbl}-reset"))
-        ln = {"5h": 300, "7d": 10080}.get(lbl)
-        windows.append({"label": lbl, "used_pct": round(u * 100, 1), "resets_at": int(r) if r else None, "_len": ln})
+        r = _f(h.get(f"anthropic-ratelimit-unified-{m.group(1)}-reset"))
+        windows.append({"label": m.group(1), "used_pct": round(u * 100, 1), "resets_at": int(r) if r else None})
     if windows:
-        windows.sort(key=_order)
-        for w in windows:
-            w.pop("_len")
         return {"provider": "anthropic", "windows": windows, "updated_at": int(now)}
-    plan = h.get("x-codex-plan-type")
     for slot in ("primary", "secondary"):
         p = _f(h.get(f"x-codex-{slot}-used-percent"))
         wm = _f(h.get(f"x-codex-{slot}-window-minutes"))
-        if p is None or wm == 0:  # slot absent or unused by this plan
+        if p is None or wm == 0:  # absent, or reported as an empty slot
             continue
         after = _f(h.get(f"x-codex-{slot}-reset-after-seconds"))
         windows.append(
             {"label": _label(wm) if wm else "лимит", "used_pct": round(p, 1),
-             "resets_at": int(now + after) if after is not None else None, "_len": wm}
+             "resets_at": int(now + after) if after is not None else None}
         )
-    if windows or plan:
-        windows.sort(key=_order)
-        for w in windows:
-            w.pop("_len")
-        q = {"provider": "chatgpt", "windows": windows, "updated_at": int(now)}
-        if plan:
-            q["plan"] = str(plan)
-        return q
-    return None
+    return {"provider": "chatgpt", "windows": windows, "updated_at": int(now)} if windows else None
 
 
 def _headers_of(kwargs, response_obj) -> dict:
@@ -154,7 +136,7 @@ class QuotaTracker(CustomLogger):
             if not q or not cred:
                 return
             self.state[cred] = q
-            sig = (q.get("plan"),) + tuple((w["label"], w["used_pct"]) for w in q["windows"])
+            sig = tuple((w["label"], w["used_pct"]) for w in q["windows"])
             at, last = self._saved.get(cred, (0.0, None))
             if sig != last and self._clock() - at >= _THROTTLE:
                 self._saved[cred] = (self._clock(), sig)
@@ -224,8 +206,7 @@ const P={anthropic:'Anthropic',chatgpt:'ChatGPT'};
 fetch('/quota',{credentials:'same-origin'}).then(r=>r.json()).then(d=>{
  const el=document.getElementById('r'),cs=d.credentials||[];
  if(!cs.length){el.outerHTML='<div class=empty>Данных пока нет — они появятся после первых запросов</div>';return}
- el.innerHTML=cs.map(c=>`<div class=card><div class=head><span class=name>${esc(c.name)}</span><span class=tag>${esc(P[c.provider]||c.provider)}${c.plan?' · '+esc(c.plan):''}</span></div>`+
-  (c.windows.length?'':'<div class=row><span>Нет данных об окнах лимита</span></div>')+
+ el.innerHTML=cs.map(c=>`<div class=card><div class=head><span class=name>${esc(c.name)}</span><span class=tag>${esc(P[c.provider]||c.provider)}</span></div>`+
   c.windows.map(w=>{const u=Math.min(Math.max(w.used_pct,0),100);return `<div class=row><b>${esc(w.label)}</b><span>${w.used_pct}% · сброс ${f(w.resets_at)}</span></div>
   <div class=bar><i class="${u>=90?'d':u>=70?'w':''}" style="width:${u}%"></i></div>`}).join('')+
   `<div class=foot>обновлено ${f(c.updated_at)}</div></div>`).join('');

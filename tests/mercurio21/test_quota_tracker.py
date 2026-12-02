@@ -118,39 +118,29 @@ def _codex(**kw):
     return {f"llm_provider-x-codex-{k.replace('_', '-')}": str(v) for k, v in kw.items()}
 
 
-def test_codex_go_plan_single_30d_window():
-    q = qt.parse_quota(_codex(plan_type="go", primary_used_percent=0, primary_window_minutes=43200,
-                              primary_reset_after_seconds=2568092, secondary_used_percent=0,
-                              secondary_window_minutes=0, secondary_reset_after_seconds=0), now=1000.0)
-    assert q["plan"] == "go"
-    assert [(w["label"], w["resets_at"]) for w in q["windows"]] == [("30d", 1000 + 2568092)]
+def test_codex_only_reported_windows():
+    q = qt.parse_quota(_codex(primary_used_percent=0, primary_window_minutes=43200,
+                              primary_reset_after_seconds=100, secondary_used_percent=0,
+                              secondary_window_minutes=0), now=1000.0)
+    assert [(w["label"], w["resets_at"]) for w in q["windows"]] == [("30d", 1100)]
 
 
-def test_codex_plus_plan_keeps_5h_and_7d():
-    q = qt.parse_quota(_codex(plan_type="plus", primary_used_percent=18, primary_window_minutes=300,
-                              primary_reset_after_seconds=60, secondary_used_percent=4,
-                              secondary_window_minutes=10080, secondary_reset_after_seconds=600), now=0.0)
-    assert [(w["label"], w["used_pct"]) for w in q["windows"]] == [("5h", 18.0), ("7d", 4.0)]
+def test_codex_labels_come_from_reported_length():
+    q = qt.parse_quota(_codex(primary_used_percent=1, primary_window_minutes=300,
+                              secondary_used_percent=2, secondary_window_minutes=4320), now=0.0)
+    assert [w["label"] for w in q["windows"]] == ["5h", "3d"]
 
 
-def test_codex_plan_without_time_windows_is_still_reported():
-    q = qt.parse_quota(_codex(plan_type="ultra"), now=5.0)
-    assert q == {"provider": "chatgpt", "windows": [], "updated_at": 5, "plan": "ultra"}
+def test_codex_unknown_length_is_not_guessed():
+    q = qt.parse_quota(_codex(primary_used_percent=1), now=0.0)
+    assert [w["label"] for w in q["windows"]] == ["лимит"]
+
+
+def test_codex_without_windows_is_ignored():
+    assert qt.parse_quota(_codex(plan_type="any"), now=0.0) is None
 
 
 def test_anthropic_reports_only_present_windows():
     q = qt.parse_quota({"anthropic-ratelimit-unified-7d-utilization": "0.5",
                         "anthropic-ratelimit-unified-7d-reset": "99"}, now=0.0)
     assert [(w["label"], w["used_pct"]) for w in q["windows"]] == [("7d", 50.0)]
-
-
-def test_codex_ultra_weekly_only_no_5h():
-    q = qt.parse_quota(_codex(plan_type="ultra", primary_used_percent=12, primary_window_minutes=10080,
-                              primary_reset_after_seconds=600), now=0.0)
-    assert [(w["label"], w["used_pct"]) for w in q["windows"]] == [("7d", 12.0)]
-
-
-def test_codex_arbitrary_window_and_unknown_length_not_guessed():
-    q = qt.parse_quota(_codex(primary_used_percent=1, primary_window_minutes=4320,
-                              secondary_used_percent=2), now=0.0)
-    assert [w["label"] for w in q["windows"]] == ["3d", "лимит"]
