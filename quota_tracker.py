@@ -34,9 +34,15 @@ def _f(v):
 
 
 def _label(minutes):
+    """5h / 7d for the usual windows, otherwise the real length (e.g. the 30d window of the ChatGPT go plan)."""
     if not minutes:
         return None
-    return "7d" if minutes >= 7 * 24 * 60 else "5h" if minutes == 300 else f"{int(minutes)}m"
+    m = int(minutes)
+    if m == 300:
+        return "5h"
+    if m == 10080:
+        return "7d"
+    return f"{m // 1440}d" if m % 1440 == 0 else f"{m // 60}h" if m % 60 == 0 else f"{m}m"
 
 
 def parse_quota(headers: dict, now: float | None = None) -> dict | None:
@@ -56,7 +62,10 @@ def parse_quota(headers: dict, now: float | None = None) -> dict | None:
         if p is None:
             continue
         after = _f(h.get(f"x-codex-{slot}-reset-after-seconds"))
-        lbl = _label(_f(h.get(f"x-codex-{slot}-window-minutes"))) or default
+        wm = _f(h.get(f"x-codex-{slot}-window-minutes"))
+        if wm == 0:  # slot not used by this plan (e.g. "go" has only one window)
+            continue
+        lbl = _label(wm) or default
         windows.append(
             {"label": lbl, "used_pct": round(p, 1), "resets_at": int(now + after) if after is not None else None}
         )
