@@ -142,3 +142,15 @@ def test_anthropic_reports_only_present_windows():
     q = qt.parse_quota({"anthropic-ratelimit-unified-7d-utilization": "0.5",
                         "anthropic-ratelimit-unified-7d-reset": "99"}, now=0.0)
     assert [(w["label"], w["used_pct"]) for w in q["windows"]] == [("7d", 50.0)]
+
+
+def test_codex_ultra_weekly_only_no_5h():
+    q = qt.parse_quota(_codex(plan_type="ultra", primary_used_percent=12, primary_window_minutes=10080,
+                              primary_reset_after_seconds=600), now=0.0)
+    assert [(w["label"], w["used_pct"]) for w in q["windows"]] == [("7d", 12.0)]
+
+
+def test_codex_arbitrary_window_and_unknown_length_not_guessed():
+    q = qt.parse_quota(_codex(primary_used_percent=1, primary_window_minutes=4320,
+                              secondary_used_percent=2), now=0.0)
+    assert [w["label"] for w in q["windows"]] == ["3d", "лимит"]

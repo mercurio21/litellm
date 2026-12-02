@@ -53,7 +53,7 @@ def parse_quota(headers: dict, now: float | None = None) -> dict | None:
     """Return {provider, plan?, windows:[{label, used_pct, resets_at}], updated_at}, or None without quota headers.
 
     Only windows the provider actually reports are returned, so plans with a single window
-    (ChatGPT go: 30d) or without time windows (unlimited plans) are shown as they are.
+    (ChatGPT go: 30d, ultra: 7d only) are shown as they are; windows may change at any time.
     """
     now = time.time() if now is None else now
     h = _norm(headers)
@@ -78,11 +78,9 @@ def parse_quota(headers: dict, now: float | None = None) -> dict | None:
         wm = _f(h.get(f"x-codex-{slot}-window-minutes"))
         if p is None or wm == 0:  # slot absent or unused by this plan
             continue
-        if wm is None:  # older responses without window length: assume the classic 5h / 7d
-            wm = 300 if slot == "primary" else 10080
         after = _f(h.get(f"x-codex-{slot}-reset-after-seconds"))
         windows.append(
-            {"label": _label(wm), "used_pct": round(p, 1),
+            {"label": _label(wm) if wm else "лимит", "used_pct": round(p, 1),
              "resets_at": int(now + after) if after is not None else None, "_len": wm}
         )
     if windows or plan:
@@ -227,7 +225,7 @@ fetch('/quota',{credentials:'same-origin'}).then(r=>r.json()).then(d=>{
  const el=document.getElementById('r'),cs=d.credentials||[];
  if(!cs.length){el.outerHTML='<div class=empty>Данных пока нет — они появятся после первых запросов</div>';return}
  el.innerHTML=cs.map(c=>`<div class=card><div class=head><span class=name>${esc(c.name)}</span><span class=tag>${esc(P[c.provider]||c.provider)}${c.plan?' · '+esc(c.plan):''}</span></div>`+
-  (c.windows.length?'':'<div class=row><span>Без лимитов по времени</span></div>')+
+  (c.windows.length?'':'<div class=row><span>Нет данных об окнах лимита</span></div>')+
   c.windows.map(w=>{const u=Math.min(Math.max(w.used_pct,0),100);return `<div class=row><b>${esc(w.label)}</b><span>${w.used_pct}% · сброс ${f(w.resets_at)}</span></div>
   <div class=bar><i class="${u>=90?'d':u>=70?'w':''}" style="width:${u}%"></i></div>`}).join('')+
   `<div class=foot>обновлено ${f(c.updated_at)}</div></div>`).join('');
