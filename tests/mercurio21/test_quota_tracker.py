@@ -112,3 +112,16 @@ def test_page_is_frameable_by_same_origin_only():
     assert qt._FRAME_HEADERS["X-Frame-Options"] == "SAMEORIGIN"
     assert "frame-ancestors 'self'" in qt._FRAME_HEADERS["Content-Security-Policy"]
     assert "/quota" in qt._PAGE
+
+
+def test_codex_go_plan_single_30d_window():
+    h = {
+        "llm_provider-x-codex-primary-used-percent": "0",
+        "llm_provider-x-codex-primary-window-minutes": "43200",
+        "llm_provider-x-codex-primary-reset-after-seconds": "2568092",
+        "llm_provider-x-codex-secondary-used-percent": "0",
+        "llm_provider-x-codex-secondary-window-minutes": "0",
+        "llm_provider-x-codex-secondary-reset-after-seconds": "0",
+    }
+    q = qt.parse_quota(h, now=1000.0)
+    assert [(w["label"], w["resets_at"]) for w in q["windows"]] == [("30d", 1000 + 2568092)]
