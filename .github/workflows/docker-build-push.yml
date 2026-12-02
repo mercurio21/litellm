@@ -28,16 +28,3 @@ jobs:
           tags: |
             ${{ github.ref == 'refs/heads/main' && 'ghcr.io/mercurio21/litellm:latest' || '' }}
             ghcr.io/mercurio21/litellm:sha-${{ github.sha }}
-
-  deploy-railway:
-    if: github.ref == 'refs/heads/main'
-    needs: build-and-push
-    runs-on: ubuntu-latest
-    steps:
-      - name: Trigger Railway redeploy
-        run: |
-          curl --fail -sS -X POST \
-            -H "Project-Access-Token: ${{ secrets.RAILWAY_TOKEN }}" \
-            -H "Content-Type: application/json" \
-            --data '{"query":"mutation($id: String!, $envId: String!) { serviceInstanceRedeploy(serviceId: $id, environmentId: $envId) }","variables":{"id":"${{ secrets.RAILWAY_SERVICE_ID }}","envId":"${{ secrets.RAILWAY_ENVIRONMENT_ID }}"}}' \
-            https://backboard.railway.com/graphql/v2
