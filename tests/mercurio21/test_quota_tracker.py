@@ -1,0 +1,108 @@
+import asyncio
+import importlib.util
+import pathlib
+import time
+from types import SimpleNamespace
+
+spec = importlib.util.spec_from_file_location("quota_tracker", pathlib.Path(__file__).parents[2] / "quota_tracker.py")
+qt = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(qt)
+
+CODEX = {
+    "llm_provider-x-codex-primary-used-percent": "10",
+    "llm_provider-x-codex-primary-reset-after-seconds": "60",
+}
+
+
+def test_anthropic():
+    now = time.time()
+    h = {
+        "llm_provider-anthropic-ratelimit-unified-5h-utilization": "0.78",
+        "llm_provider-anthropic-ratelimit-unified-5h-reset": str(int(now) + 3600),
+        "llm_provider-anthropic-ratelimit-unified-7d-utilization": "0.10",
+        "llm_provider-anthropic-ratelimit-unified-7d-reset": str(int(now) + 86400),
+    }
+    q = qt.parse_quota(h, now=now)
+    assert q["provider"] == "anthropic"
+    w = {x["label"]: x for x in q["windows"]}
+    assert w["5h"]["used_pct"] == 78.0 and w["7d"]["used_pct"] == 10.0
+    assert w["5h"]["resets_at"] == int(now) + 3600
+
+
+def test_codex():
+    h = {
+        "llm_provider-x-codex-primary-used-percent": "42",
+        "llm_provider-x-codex-primary-reset-after-seconds": "600",
+        "llm_provider-x-codex-primary-window-minutes": "300",
+        "llm_provider-x-codex-secondary-used-percent": "7",
+        "llm_provider-x-codex-secondary-reset-after-seconds": "7200",
+        "llm_provider-x-codex-secondary-window-minutes": "10080",
+    }
+    q = qt.parse_quota(h, now=1_000_000.0)
+    assert q["provider"] == "chatgpt"
+    w = {x["label"]: x for x in q["windows"]}
+    assert w["5h"]["used_pct"] == 42.0 and w["5h"]["resets_at"] == 1_000_600
+    assert w["7d"]["used_pct"] == 7.0
+
+
+def test_no_quota_headers():
+    assert qt.parse_quota({"llm_provider-content-type": "x"}, now=0) is None
+
+
+def _tracker(t, writes):
+    async def save(cred, q):
+        writes.append((cred, q))
+
+    return qt.QuotaTracker(save=save, clock=lambda: t["now"], resolve_cred=lambda kw: "cred-a")
+
+
+def _kw(headers):
+    return {"standard_logging_object": {"hidden_params": {"additional_headers": headers}}}
+
+
+def test_callback_stores_and_throttles():
+    writes, t = [], {"now": 1000.0}
+    cb = _tracker(t, writes)
+    asyncio.run(cb.async_log_success_event(_kw(dict(CODEX)), None, None, None))
+    assert cb.state["cred-a"]["windows"][0]["used_pct"] == 10.0 and len(writes) == 1
+    asyncio.run(cb.async_log_success_event(_kw(dict(CODEX)), None, None, None))  # same value
+    assert len(writes) == 1
+    t["now"] += 31
+    changed = dict(CODEX, **{"llm_provider-x-codex-primary-used-percent": "11"})
+    asyncio.run(cb.async_log_success_event(_kw(changed), None, None, None))
+    assert len(writes) == 2
+
+
+def test_response_hidden_params_fallback():
+    writes, t = [], {"now": 1.0}
+    cb = _tracker(t, writes)
+    resp = SimpleNamespace(_hidden_params={"additional_headers": dict(CODEX)})
+    asyncio.run(cb.async_log_success_event({}, resp, None, None))
+    assert "cred-a" in cb.state
+
+
+def test_no_headers_is_ignored():
+    writes, t = [], {"now": 0}
+    cb = _tracker(t, writes)
+    asyncio.run(cb.async_log_success_event(_kw({}), None, None, None))
+    assert cb.state == {} and writes == []
+
+
+def test_load_keeps_fresher_memory():
+    cb = _tracker({"now": 0}, [])
+    cb.state["a"] = {"updated_at": 200, "windows": []}
+    cb.load([("a", {"quota": {"updated_at": 100}}), ("b", {"quota": {"updated_at": 50}}), ("c", {}), ("d", None)])
+    assert cb.state["a"]["updated_at"] == 200 and cb.state["b"]["updated_at"] == 50 and set(cb.state) == {"a", "b"}
+
+
+def test_authorized(monkeypatch):
+    import jwt
+    from litellm.proxy import proxy_server as ps
+
+    monkeypatch.setattr(ps, "master_key", "mk", raising=False)
+    req = lambda h=None, c=None: SimpleNamespace(headers=h or {}, cookies=c or {})
+    assert qt._authorized(req({"authorization": "Bearer mk"}))
+    assert qt._authorized(req(c={"token": jwt.encode({}, "mk", algorithm="HS256")}))
+    assert not qt._authorized(req())
+    assert not qt._authorized(req({"authorization": "Bearer nope"}))
+    assert not qt._authorized(req(c={"token": jwt.encode({}, "other", algorithm="HS256")}))

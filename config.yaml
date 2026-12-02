@@ -19,6 +19,7 @@ litellm_settings:
   callbacks:
     - anthropic_oauth_identity.proxy_handler_instance
     - ui_autologin.proxy_handler_instance  # no-op unless LITELLM_UI_AUTOLOGIN=true
+    - quota_tracker.proxy_handler_instance  # /quota + /ui/quota: provider subscription quotas per credential
 
 environment_variables:
   MAX_STRING_LENGTH_PROMPT_IN_DB: "10000000"

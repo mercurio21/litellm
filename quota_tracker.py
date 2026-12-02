@@ -1,0 +1,221 @@
+"""Provider subscription quota tracker for the LiteLLM proxy.
+
+Providers with a subscription tariff (Anthropic OAuth, ChatGPT/Codex) report how much of the
+5h / 7d window is used in response headers. On every successful call we parse those headers,
+keep the latest value per credential in memory and persist it to
+LiteLLM_CredentialsTable.credential_info["quota"] (throttled, only on change).
+
+Loaded as a callback (litellm_settings.callbacks). It also registers:
+  GET /quota      JSON, master key or admin UI session
+  GET /ui/quota   one-page view for the admin
+"""
+import time
+
+from litellm._logging import verbose_proxy_logger
+from litellm.integrations.custom_logger import CustomLogger
+
+_PFX = "llm_provider-"
+_THROTTLE = 30  # seconds between DB writes per credential
+
+
+def _norm(headers: dict) -> dict:
+    out = {}
+    for k, v in (headers or {}).items():
+        k = str(k).lower()
+        out[k[len(_PFX):] if k.startswith(_PFX) else k] = v
+    return out
+
+
+def _f(v):
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def _label(minutes):
+    if not minutes:
+        return None
+    return "7d" if minutes >= 7 * 24 * 60 else "5h" if minutes == 300 else f"{int(minutes)}m"
+
+
+def parse_quota(headers: dict, now: float | None = None) -> dict | None:
+    """Return {provider, windows:[{label, used_pct, resets_at}], updated_at}, or None without quota headers."""
+    now = time.time() if now is None else now
+    h = _norm(headers)
+    windows = []
+    for lbl in ("5h", "7d"):
+        u = _f(h.get(f"anthropic-ratelimit-unified-{lbl}-utilization"))
+        if u is not None:
+            r = _f(h.get(f"anthropic-ratelimit-unified-{lbl}-reset"))
+            windows.append({"label": lbl, "used_pct": round(u * 100, 1), "resets_at": int(r) if r else None})
+    if windows:
+        return {"provider": "anthropic", "windows": windows, "updated_at": int(now)}
+    for slot, default in (("primary", "5h"), ("secondary", "7d")):
+        p = _f(h.get(f"x-codex-{slot}-used-percent"))
+        if p is None:
+            continue
+        after = _f(h.get(f"x-codex-{slot}-reset-after-seconds"))
+        lbl = _label(_f(h.get(f"x-codex-{slot}-window-minutes"))) or default
+        windows.append(
+            {"label": lbl, "used_pct": round(p, 1), "resets_at": int(now + after) if after is not None else None}
+        )
+    if windows:
+        return {"provider": "chatgpt", "windows": windows, "updated_at": int(now)}
+    return None
+
+
+def _headers_of(kwargs, response_obj) -> dict:
+    hp = (kwargs.get("standard_logging_object") or {}).get("hidden_params") or {}
+    h = hp.get("additional_headers") or {}
+    if not h:
+        h = (getattr(response_obj, "_hidden_params", None) or {}).get("additional_headers") or {}
+    return h
+
+
+def _default_resolve_cred(kwargs) -> str | None:
+    lp = kwargs.get("litellm_params") or {}
+    if lp.get("litellm_credential_name"):
+        return lp["litellm_credential_name"]
+    mid = (lp.get("model_info") or {}).get("id") or ((lp.get("metadata") or {}).get("model_info") or {}).get("id")
+    if not mid:
+        return None
+    from litellm.proxy.proxy_server import llm_router
+
+    dep = llm_router.get_deployment(model_id=mid) if llm_router else None
+    return getattr(getattr(dep, "litellm_params", None), "litellm_credential_name", None)
+
+
+async def _default_save(cred: str, quota: dict) -> None:
+    from prisma import Json
+
+    from litellm.proxy.proxy_server import prisma_client
+
+    if prisma_client is None:
+        return
+    tbl = prisma_client.db.litellm_credentialstable
+    row = await tbl.find_unique(where={"credential_name": cred})
+    if row is None:
+        return
+    info = dict(row.credential_info or {})
+    info["quota"] = quota
+    await tbl.update(where={"credential_name": cred}, data={"credential_info": Json(info)})
+
+
+async def _default_load_rows():
+    from litellm.proxy.proxy_server import prisma_client
+
+    if prisma_client is None:
+        return []
+    rows = await prisma_client.db.litellm_credentialstable.find_many()
+    return [(r.credential_name, r.credential_info) for r in rows]
+
+
+class QuotaTracker(CustomLogger):
+    def __init__(self, save=_default_save, clock=time.time, resolve_cred=_default_resolve_cred, load_rows=_default_load_rows):
+        super().__init__()
+        self.state: dict[str, dict] = {}
+        self._saved: dict[str, tuple[float, tuple]] = {}
+        self._save, self._clock, self._resolve, self._load_rows = save, clock, resolve_cred, load_rows
+
+    async def async_log_success_event(self, kwargs, response_obj, start_time, end_time):
+        try:
+            q = parse_quota(_headers_of(kwargs, response_obj), now=self._clock())
+            cred = self._resolve(kwargs) if q else None
+            if not q or not cred:
+                return
+            self.state[cred] = q
+            sig = tuple((w["label"], w["used_pct"]) for w in q["windows"])
+            at, last = self._saved.get(cred, (0.0, None))
+            if sig != last and self._clock() - at >= _THROTTLE:
+                self._saved[cred] = (self._clock(), sig)
+                await self._save(cred, q)
+        except Exception:  # a tracker must never break a request
+            verbose_proxy_logger.exception("quota_tracker failed")
+
+    def load(self, rows) -> None:
+        """Merge persisted values; never overwrite fresher in-memory ones."""
+        for name, info in rows:
+            q = (info or {}).get("quota")
+            if q and q.get("updated_at", 0) > self.state.get(name, {}).get("updated_at", 0):
+                self.state[name] = q
+
+    async def load_from_db(self) -> None:
+        try:
+            self.load(await self._load_rows())
+        except Exception:
+            verbose_proxy_logger.exception("quota_tracker: load from db failed")
+
+
+def _authorized(request) -> bool:
+    import jwt
+
+    from litellm.proxy import proxy_server as ps
+
+    mk = str(ps.master_key or "")
+    if not mk:
+        return False
+    if request.headers.get("authorization", "").removeprefix("Bearer ").strip() == mk:
+        return True
+    tok = request.cookies.get("token")
+    if not tok:
+        return False
+    try:
+        jwt.decode(tok, mk, algorithms=["HS256"])
+        return True
+    except Exception:
+        return False
+
+
+_PAGE = """<!doctype html><meta charset=utf-8><title>Квоты провайдеров</title>
+<style>body{font:14px system-ui;margin:2rem;max-width:760px}h1{font-size:18px}
+.c{margin:18px 0}.n{font-weight:600;word-break:break-all}.b{height:10px;background:#e5e7eb;border-radius:5px;overflow:hidden;margin:2px 0 8px}
+.b i{display:block;height:100%;background:#16a34a}.b i.w{background:#f59e0b}.b i.d{background:#dc2626}
+.m{color:#6b7280;font-size:12px}</style><h1>Квоты провайдеров</h1><div id=r>…</div>
+<script>
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const f=t=>t?new Date(t*1000).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'—';
+fetch('/quota',{credentials:'same-origin'}).then(r=>r.json()).then(d=>{
+ document.getElementById('r').innerHTML=(d.credentials||[]).map(c=>`<div class=c><div class=n>${esc(c.name)} <span class=m>${esc(c.provider)}</span></div>`+
+  c.windows.map(w=>`<div class=m>${esc(w.label)}: ${w.used_pct}% · сброс ${f(w.resets_at)}</div>
+  <div class=b><i class="${w.used_pct>=90?'d':w.used_pct>=70?'w':''}" style="width:${Math.min(w.used_pct,100)}%"></i></div>`).join('')+
+  `<div class=m>обновлено ${f(c.updated_at)}</div></div>`).join('')||'Данных пока нет';
+});
+</script>"""
+
+
+def _install(tracker: "QuotaTracker") -> None:
+    from starlette.responses import HTMLResponse, JSONResponse
+    from starlette.routing import Route
+
+    from litellm.proxy.proxy_server import app
+
+    async def quota_json(request):
+        if not _authorized(request):
+            return JSONResponse({"error": "unauthorized"}, status_code=401)
+        await tracker.load_from_db()
+        return JSONResponse({"credentials": [{"name": n, **q} for n, q in sorted(tracker.state.items())]})
+
+    async def quota_page(request):
+        if not _authorized(request):
+            return HTMLResponse("unauthorized", status_code=401)
+        return HTMLResponse(_PAGE)
+
+    if any(getattr(r, "name", "") == "quota_page" for r in app.router.routes):
+        return
+    app.router.routes.insert(0, Route("/quota", quota_json, methods=["GET"], name="quota_json"))
+    for p in ("/ui/quota", "/ui/quota/"):
+        app.router.routes.insert(0, Route(p, quota_page, methods=["GET"], name="quota_page"))
+    verbose_proxy_logger.warning("quota_tracker: /quota and /ui/quota registered")
+
+
+class _Installed(QuotaTracker):
+    def __init__(self) -> None:
+        super().__init__()
+        try:
+            _install(self)
+        except Exception:
+            verbose_proxy_logger.exception("quota_tracker: route install failed")
+
+
+proxy_handler_instance = _Installed()
