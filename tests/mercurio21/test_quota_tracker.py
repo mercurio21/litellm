@@ -111,7 +111,7 @@ def test_authorized(monkeypatch):
 def test_page_is_frameable_by_same_origin_only():
     assert qt._FRAME_HEADERS["X-Frame-Options"] == "SAMEORIGIN"
     assert "frame-ancestors 'self'" in qt._FRAME_HEADERS["Content-Security-Policy"]
-    assert "/quota" in qt._PAGE
+    assert "location.pathname" in qt._PAGE
 
 
 def _codex(**kw):
@@ -144,3 +144,8 @@ def test_anthropic_reports_only_present_windows():
     q = qt.parse_quota({"anthropic-ratelimit-unified-7d-utilization": "0.5",
                         "anthropic-ratelimit-unified-7d-reset": "99"}, now=0.0)
     assert [(w["label"], w["used_pct"]) for w in q["windows"]] == [("7d", 50.0)]
+
+
+def test_page_reads_data_from_under_ui_so_session_cookie_is_sent():
+    assert "fetch('/quota'" not in qt._PAGE
+    assert "'data'" in qt._PAGE and "location.pathname" in qt._PAGE
