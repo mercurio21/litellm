@@ -111,7 +111,7 @@ const parseResponseMessage = (payload: ResponsePayload): ParsedMessage | null =>
       return { role: "assistant", content, toolCalls: toolCalls.length > 0 ? toolCalls : undefined };
     }
     case "mcp_tool_result": {
-      const content = parseMessageContent(payload.content);
+      const content = payload.content.map((part) => prettyPrintJsonText(parseContentPart(part))).join("\n");
       return content.length > 0 ? { role: "tool", content } : null;
     }
     case "unknown":
@@ -153,6 +153,20 @@ const parseResponsesFunctionCall = (item: UnknownRecord): ToolCall => ({
   name: asString(item.name) || "unknown",
   arguments: parseToolArguments(item.arguments),
 });
+
+/**
+ * MCP tools usually return JSON as a text part. Indent it when the whole text is a JSON
+ * object or array; anything else (plain text, a bare number or string) is left untouched.
+ */
+const prettyPrintJsonText = (text: string): string => {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) return text;
+  try {
+    return JSON.stringify(JSON.parse(trimmed) as unknown, null, 2);
+  } catch {
+    return text;
+  }
+};
 
 /**
  * Parse message content - handle strings and content arrays (for vision, etc.)
