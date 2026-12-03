@@ -34,6 +34,47 @@ CONNECT_TOOL_DEFINITION: Final = {
 }
 
 
+def render_connect_summary(connected: list[str], pending: list[str]) -> str:
+    """One line telling the agent which personal-login servers still need a sign-in."""
+    parts: Final = []
+    if pending:
+        parts.append("Not connected yet (call this tool with server=<name> to sign in): " + ", ".join(sorted(pending)) + ".")
+    if connected:
+        parts.append("Already connected: " + ", ".join(sorted(connected)) + ".")
+    return " ".join(parts) or "No server needs a personal login for this key."
+
+
+async def connection_status(
+    user_api_key_auth: "UserAPIKeyAuth | None", client_ip: str | None
+) -> tuple[list[str], list[str]]:
+    """Split the key's personal-login servers into (connected, pending) for the key owner."""
+    from litellm.proxy import proxy_server
+    from litellm.proxy.mcp_server.db import get_user_oauth_credential, oauth_grant_state
+    from litellm.proxy.mcp_server.operations import _get_allowed_mcp_servers
+
+    user_id: Final = getattr(user_api_key_auth, "user_id", None)
+    allowed: Final = await _get_allowed_mcp_servers(user_api_key_auth=user_api_key_auth, mcp_servers=None, client_ip=client_ip)
+    connected: Final[list[str]] = []
+    pending: Final[list[str]] = []
+    for server in allowed:
+        if server is None or not getattr(server, "needs_user_oauth_token", False):
+            continue
+        state = "absent"
+        if user_id and proxy_server.prisma_client is not None:
+            try:
+                state = oauth_grant_state(await get_user_oauth_credential(proxy_server.prisma_client, user_id, server.server_id))
+            except Exception:  # noqa: BLE001  # a storage hiccup must not hide the tool; show the server as pending
+                state = "absent"
+        (pending if state == "absent" else connected).append(str(_server_label(server)))
+    return connected, pending
+
+
+async def connect_tool_definition(user_api_key_auth: "UserAPIKeyAuth | None", client_ip: str | None) -> dict:
+    """The tool definition with the live connection status appended to its description."""
+    connected, pending = await connection_status(user_api_key_auth, client_ip)
+    return {**CONNECT_TOOL_DEFINITION, "description": f"{CONNECT_TOOL_DEFINITION['description']} {render_connect_summary(connected, pending)}"}
+
+
 def _encrypt(value: str) -> str:
     from litellm.proxy.common_utils.encrypt_decrypt_utils import encrypt_value_helper
 
@@ -105,8 +146,8 @@ async def handle_connect_tool(
     connectable: Final = [s for s in allowed if s is not None and getattr(s, "needs_user_oauth_token", False)]
     requested: Final = (arguments or {}).get("server")
     if not isinstance(requested, str) or not requested.strip():
-        names: Final = ", ".join(sorted(_server_label(s) for s in connectable)) or "none"
-        return _reply(f"Servers you can connect: {names}")
+        connected, pending = await connection_status(user_api_key_auth, client_ip)
+        return _reply(render_connect_summary(connected, pending))
     wanted: Final = requested.strip().lower()
     match: Final = next(
         (

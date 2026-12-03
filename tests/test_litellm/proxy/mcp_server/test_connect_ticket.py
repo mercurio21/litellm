@@ -41,3 +41,14 @@ def test_other_server_rejected():
 def test_garbage_and_wrong_prefix_rejected():
     assert ct.open_connect_ticket("nope", "srv") is None
     assert ct.open_connect_ticket(ct.CONNECT_TICKET_PREFIX + "###", "srv") is None
+
+
+def test_summary_lists_pending_first_and_connected_after():
+    text = ct.render_connect_summary(["trello"], ["google_calendar", "google_chat"])
+    assert text.startswith("Not connected yet")
+    assert "google_calendar, google_chat" in text
+    assert text.endswith("Already connected: trello.")
+
+
+def test_summary_when_nothing_needs_login():
+    assert ct.render_connect_summary([], []) == "No server needs a personal login for this key."

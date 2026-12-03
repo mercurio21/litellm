@@ -3559,9 +3559,10 @@ async def _execute_handle_list_tools(
         result: Final = await catalog.list(context, ListToolsRequest(params=params))
         assert isinstance(result, ListToolsResult)
         if params.cursor is None and getattr(user_api_key_auth, "user_id", None):
-            from litellm.proxy.mcp_server.connect_ticket import CONNECT_TOOL_DEFINITION
+            from litellm.proxy.mcp_server.connect_ticket import connect_tool_definition
 
-            return result.model_copy(update={"tools": [*result.tools, Tool.model_validate(CONNECT_TOOL_DEFINITION)]})
+            connect_tool: Final = Tool.model_validate(await connect_tool_definition(user_api_key_auth, context.client_ip))
+            return result.model_copy(update={"tools": [*result.tools, connect_tool]})
         return result
     except MCPError:
         raise
