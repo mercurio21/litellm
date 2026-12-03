@@ -28,6 +28,8 @@ ARG SP=/app/.venv/lib/python3.13/site-packages
 COPY litellm/proxy/auth/litellm_license.py ${SP}/litellm/proxy/auth/litellm_license.py
 COPY litellm/proxy/management_endpoints/model_management_endpoints.py ${SP}/litellm/proxy/management_endpoints/model_management_endpoints.py
 COPY litellm/proxy/mcp_server/discoverable_endpoints.py ${SP}/litellm/proxy/mcp_server/discoverable_endpoints.py
+COPY litellm/proxy/mcp_server/connect_ticket.py ${SP}/litellm/proxy/mcp_server/connect_ticket.py
+COPY litellm/proxy/mcp_server/operations.py ${SP}/litellm/proxy/mcp_server/operations.py
 
 # Admin UI. LITELLM_NON_ROOT=true makes the proxy serve /var/lib/litellm/ui, so
 # that copy is the one that matters; the packaged one is the fallback.
