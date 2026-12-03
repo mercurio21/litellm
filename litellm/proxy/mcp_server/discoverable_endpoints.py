@@ -1057,8 +1057,12 @@ async def _managed_authorization_scope(
     gateway_credential: Final = authorized_user_id is None and await oauth_authorization_uses_gateway_credential(
         request
     )
+    # With per-server discovery the browser is only a consent surface: the owner is the key sent to ``/token``.
+    # A router admin cookie must not seal the code to another user (``default``), so it is ignored here.
     session_user: Final = (
-        await _session_cookie_user_id(request) if authorized_user_id is None and not gateway_credential else None
+        await _session_cookie_user_id(request)
+        if authorized_user_id is None and not gateway_credential and not server.per_server_oauth_discovery
+        else None
     )
     scope_user_id: Final = authorized_user_id or (
         await authorize_oauth_credential_request(request, server.server_id)
