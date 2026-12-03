@@ -111,6 +111,32 @@ async def test_reconnecting_after_a_dead_grant_keeps_the_scopes_it_had(monkeypat
     assert (set((granted[0] or "").split()), granted[1]) == ({"read", "write"}, "user-1")
 
 
+@pytest.mark.parametrize(("per_server", "sealed_to"), [(True, None), (False, "admin-cookie-user")])
+async def test_admin_cookie_does_not_own_the_code_under_per_server_discovery(
+    monkeypatch: pytest.MonkeyPatch, per_server: bool, sealed_to: str | None
+) -> None:
+    from litellm.proxy.mcp_server import discoverable_endpoints
+
+    async def cookie_user(_request: object) -> str:
+        return "admin-cookie-user"
+
+    async def reachable(_user_id: str, _server_id: str) -> bool:
+        return True
+
+    async def no_gateway_credential(_request: object) -> bool:
+        return False
+
+    monkeypatch.setattr(discoverable_endpoints, "_session_cookie_user_id", cookie_user)
+    monkeypatch.setattr(discoverable_endpoints, "_user_can_reach_mcp_server", reachable)
+    monkeypatch.setattr(discoverable_endpoints, "oauth_authorization_uses_gateway_credential", no_gateway_credential)
+    monkeypatch.setattr("litellm.proxy.proxy_server.prisma_client", None)
+    server: Final = MagicMock(server_id="server-1", authorization_server_metadata=None, per_server_oauth_discovery=per_server)
+
+    _scope, owner = await discoverable_endpoints._managed_authorization_scope(MagicMock(), server, "read", None)
+
+    assert owner == sealed_to
+
+
 # Fixture to mock IP address check for all MCP tests
 # This prevents tests from failing due to IP-based access control
 @pytest.fixture(autouse=True)
