@@ -3,6 +3,9 @@ name: Build and push image
 on:
   push:
     branches: [main, upgrade-1.112]
+  # Build-only on PRs (nothing is pushed), so a broken Dockerfile is caught before merge.
+  pull_request:
+    branches: [main]
 
 permissions:
   contents: read
@@ -20,11 +23,15 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - uses: docker/setup-buildx-action@v3
+
       - uses: docker/build-push-action@v6
         with:
           context: .
           platforms: linux/amd64
-          push: true
+          push: ${{ github.event_name != 'pull_request' }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
           tags: |
             ${{ github.ref == 'refs/heads/main' && 'ghcr.io/mercurio21/litellm:latest' || '' }}
             ghcr.io/mercurio21/litellm:sha-${{ github.sha }}

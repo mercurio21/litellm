@@ -1,0 +1,4 @@
+.git
+litellm/ui/litellm-dashboard/node_modules
+litellm/ui/litellm-dashboard/.next
+litellm/ui/litellm-dashboard/out
