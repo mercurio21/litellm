@@ -256,8 +256,29 @@ describe("PrettyMessagesView", () => {
       render(<PrettyMessagesView request={request} response={response} />);
       expect(screen.getByText("google_gmail-search_threads")).toBeInTheDocument();
       expect(screen.getByText(/newer_than:30d/)).toBeInTheDocument();
-      expect(screen.getByText('{"resultCountEstimate": "201"}')).toBeInTheDocument();
+      expect(
+        screen.getByText((_, el) => el?.textContent === '{\n  "resultCountEstimate": "201"\n}' && el.tagName === "DIV"),
+      ).toBeInTheDocument();
       expect(screen.queryByText("No response data available")).not.toBeInTheDocument();
+    });
+
+    it("indents a JSON text result and leaves a plain-text result alone", () => {
+      const json = { content: [{ type: "text", text: '{"a":1,"b":[1,2]}' }], is_error: false };
+      const { unmount } = render(<PrettyMessagesView request={request} response={json} />);
+      expect(
+        screen.getByText((_, el) => el?.textContent === '{\n  "a": 1,\n  "b": [\n    1,\n    2\n  ]\n}' && el.tagName === "DIV"),
+      ).toBeInTheDocument();
+      unmount();
+
+      const plain = { content: [{ type: "text", text: "Not {json}" }], is_error: false };
+      render(<PrettyMessagesView request={request} response={plain} />);
+      expect(screen.getByText("Not {json}")).toBeInTheDocument();
+    });
+
+    it("keeps a text result that starts like JSON but is not valid JSON as written", () => {
+      const broken = { content: [{ type: "text", text: "{not json" }], is_error: false };
+      render(<PrettyMessagesView request={request} response={broken} />);
+      expect(screen.getByText("{not json")).toBeInTheDocument();
     });
 
     it("still renders the input when the tool result is empty", () => {
