@@ -4,6 +4,13 @@ on:
   push:
     branches: [main]
 
+# Run builds one at a time: the gha layer cache is exported at the end of a run,
+# so two overlapping runs would both miss the cache and rebuild the admin UI.
+# Queued runs are not cancelled; a newer pending run replaces an older pending one.
+concurrency:
+  group: docker-build-push
+  cancel-in-progress: false
+
 permissions:
   contents: read
   packages: write
