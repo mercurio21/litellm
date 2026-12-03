@@ -1,4 +1,7 @@
 # mercurio21 fork: official LiteLLM image + our patched source files on top.
+# The admin UI is the exception: it is a static Next.js export, so it is built
+# from the UI sources in this tree (stage ui-builder) and replaces the one in the
+# base image. UI changes therefore reach the image without a COPY line below.
 # This branch is based on the upstream release tag below; the patched
 # files are taken from the same tag, so they match the installed package.
 # Only files listed in COPY below reach the image: a change elsewhere in the
@@ -6,6 +9,17 @@
 # No patch logic lives here — all behaviour changes are commits in the tree.
 # To upgrade: rebase the fork on the new tag, bump LITELLM_TAG + digest below.
 ARG LITELLM_TAG=v1.112.1
+# Same Node as litellm/ui/litellm-dashboard/.nvmrc (package.json requires >=24.14.1).
+ARG UI_BUILD_IMAGE=node:24.19-alpine
+
+FROM ${UI_BUILD_IMAGE} AS ui-builder
+ENV NEXT_TELEMETRY_DISABLED=1 npm_config_fund=false npm_config_audit=false
+WORKDIR /ui
+COPY litellm/ui/litellm-dashboard/package.json litellm/ui/litellm-dashboard/package-lock.json ./
+RUN --mount=type=cache,target=/root/.npm npm ci --prefer-offline
+COPY litellm/ui/litellm-dashboard/ ./
+RUN npm run build
+
 FROM ghcr.io/berriai/litellm:${LITELLM_TAG}
 
 USER root
@@ -14,6 +28,13 @@ ARG SP=/app/.venv/lib/python3.13/site-packages
 COPY litellm/proxy/auth/litellm_license.py ${SP}/litellm/proxy/auth/litellm_license.py
 COPY litellm/proxy/management_endpoints/model_management_endpoints.py ${SP}/litellm/proxy/management_endpoints/model_management_endpoints.py
 COPY litellm/proxy/mcp_server/discoverable_endpoints.py ${SP}/litellm/proxy/mcp_server/discoverable_endpoints.py
+
+# Admin UI. LITELLM_NON_ROOT=true makes the proxy serve /var/lib/litellm/ui, so
+# that copy is the one that matters; the packaged one is the fallback.
+# .litellm_ui_ready marks the runtime copy as already prepared.
+COPY --from=ui-builder --chown=65532:0 /ui/out/ /var/lib/litellm/ui/
+COPY --from=ui-builder /ui/out/ ${SP}/litellm/proxy/_experimental/out/
+RUN touch /var/lib/litellm/ui/.litellm_ui_ready && chown 65532:0 /var/lib/litellm/ui/.litellm_ui_ready
 
 COPY config.yaml /app/config.yaml
 COPY anthropic_oauth_identity.py /app/anthropic_oauth_identity.py
