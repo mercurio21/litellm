@@ -42,12 +42,31 @@ def test_token_is_exchanged_once_then_cached_and_refreshed_before_expiry(monkeyp
         return f"t1.token{len(calls)}", expires["at"]
 
     now = {"t": 1000.0}
+    async def fake_folder(account, token):
+        return "b1gfolder"
+
     monkeypatch.setattr(yi, "_request_iam_token", fake_request)
+    monkeypatch.setattr(yi, "_lookup_folder_id", fake_folder)
+    yi._folders.clear()
     monkeypatch.setattr(yi.time, "time", lambda: now["t"])
     yi._tokens.clear()
-    assert asyncio.run(yi.resolve_credential(_KEY)) == "Bearer t1.token1"
-    assert asyncio.run(yi.resolve_credential(_KEY)) == "Bearer t1.token1"
+    assert asyncio.run(yi.resolve_credential(_KEY)) == {"Authorization": "Bearer t1.token1", "Folder-Id": "b1gfolder"}
+    assert asyncio.run(yi.resolve_credential(_KEY)) == {"Authorization": "Bearer t1.token1", "Folder-Id": "b1gfolder"}
     assert len(calls) == 1
     now["t"] = 10_000.0 - 599  # inside the refresh margin
-    assert asyncio.run(yi.resolve_credential(_KEY)) == "Bearer t1.token2"
+    assert asyncio.run(yi.resolve_credential(_KEY)) == {"Authorization": "Bearer t1.token2", "Folder-Id": "b1gfolder"}
     assert len(calls) == 2
+
+
+def test_call_goes_without_folder_when_lookup_is_refused(monkeypatch):
+    async def fake_request(assertion):
+        return "t1.x", 10_000.0
+
+    async def refused(account, token):
+        return None
+
+    monkeypatch.setattr(yi, "_request_iam_token", fake_request)
+    monkeypatch.setattr(yi, "_lookup_folder_id", refused)
+    yi._tokens.clear()
+    yi._folders.clear()
+    assert asyncio.run(yi.resolve_credential(_KEY)) == {"Authorization": "Bearer t1.x"}

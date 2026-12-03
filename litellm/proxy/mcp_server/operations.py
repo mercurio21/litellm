@@ -1968,7 +1968,7 @@ def resolve_native_tool_name_for_server(
 async def _get_byok_credential(
     mcp_server: MCPServer,
     user_api_key_auth: UserAPIKeyAuth | None,
-) -> str | None:
+) -> str | dict[str, str] | None:
     """Retrieve the stored BYOK credential for a user+server pair, served from the worker cache within its TTL."""
     if not mcp_server.is_byok:
         return None
