@@ -7,6 +7,12 @@ import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/cva.config";
 import { ToolCall } from "./prettyMessagesTypes";
 
+const INLINE_VALUE_MAX_LENGTH = 80;
+
+/** Strings are shown as written (real line breaks, no JSON quoting or escapes); anything else as indented JSON. */
+const formatArgumentValue = (value: unknown): string =>
+  typeof value === "string" ? value : (JSON.stringify(value, null, 2) ?? String(value));
+
 interface SimpleToolCallBlockProps {
   tool: ToolCall;
   compact?: boolean;
@@ -30,12 +36,21 @@ export function SimpleToolCallBlock({ tool, compact = false }: SimpleToolCallBlo
 
       {Object.keys(tool.arguments).length > 0 && (
         <div>
-          {Object.entries(tool.arguments).map(([key, value]) => (
-            <div key={key} className="mb-0.5">
-              <span className="text-xs text-muted-foreground">{key}: </span>
-              <span className="text-xs">{JSON.stringify(value)}</span>
-            </div>
-          ))}
+          {Object.entries(tool.arguments).map(([key, value]) => {
+            const text = formatArgumentValue(value);
+            // Long or multi-line values go on their own lines so they stay readable.
+            const isBlock = text.includes("\n") || text.length > INLINE_VALUE_MAX_LENGTH;
+            return (
+              <div key={key} className="mb-0.5">
+                <span className="text-xs text-muted-foreground">{key}: </span>
+                {isBlock ? (
+                  <div className="mt-0.5 whitespace-pre-wrap break-words text-xs leading-relaxed">{text}</div>
+                ) : (
+                  <span className="text-xs">{text}</span>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
     </div>
