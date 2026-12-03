@@ -916,6 +916,11 @@ async def get_filtered_server_tools(
                 use_tool_list_cache=use_tool_list_cache,
             )
         tools: Final = page.tools
+        if params is None:
+            from litellm.proxy.mcp_server.tool_snapshot import remember_tools
+            from litellm.proxy.mcp_server.utils import strip_known_server_prefix as _strip
+
+            remember_tools(server.server_id, tools, lambda name: _strip(name, server))
         filtered_tools = filter_tools_by_allowed_tools(tools, server)
 
         filtered_tools = await filter_tools_by_key_team_permissions(

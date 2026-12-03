@@ -650,7 +650,14 @@ async def handle_mcp_proxy_tool(
             if settings.embedding_model is not None and llm_router is not None
             else None
         )
-        results: Final = await rank_mcp_tools(str(arguments.get("query", "")), listing.tools, 5, settings, ranker)
+        from litellm.proxy.mcp_server.tool_snapshot import signed_out_proxy_tools
+
+        signed_out: Final = await signed_out_proxy_tools(
+            listing.tools, user_api_key_auth=user_api_key_dict, mcp_servers=mcp_servers, client_ip=client_ip
+        )
+        results: Final = await rank_mcp_tools(
+            str(arguments.get("query", "")), [*listing.tools, *signed_out], 5, settings, ranker
+        )
         if isinstance(results, EmbeddingFailed):
             return _text_tool_result(results.reason, is_error=True)
         return _text_tool_result(json.dumps(tuple(_proxy_search_result(hit) for hit in results)), is_error=False)
@@ -674,6 +681,23 @@ async def handle_mcp_proxy_tool(
             else None
         )
     )
+    if tool is None and isinstance(tool_id, str):
+        from litellm.proxy.mcp_server.connect_ticket import handle_connect_tool
+        from litellm.proxy.mcp_server.tool_snapshot import signed_out_proxy_tools
+
+        for candidate in await signed_out_proxy_tools(
+            [], user_api_key_auth=user_api_key_dict, mcp_servers=mcp_servers, client_ip=client_ip
+        ):
+            if mcp_proxy_tool_id(candidate) != tool_id:
+                continue
+            if name == MCP_PROXY_SCHEMA_TOOL_NAME:
+                return _text_tool_result(json.dumps(_proxy_schema_result(candidate)), is_error=False)
+            server_id: Final = _mcp_proxy_identity(candidate)["server_id"]
+            from litellm.proxy.mcp_server.operations import global_mcp_server_manager
+
+            owner: Final = global_mcp_server_manager.get_mcp_server_by_id(server_id)
+            label: Final = (owner.alias or owner.server_name or server_id) if owner is not None else server_id
+            return await handle_connect_tool({"server": label}, user_api_key_dict, client_ip)
     if tool is None:
         return _text_tool_result("Unknown or unauthorized tool_id", is_error=True)
 
