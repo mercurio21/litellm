@@ -1,0 +1,132 @@
+"""Passwordless per-user OAuth connect for agents.
+
+An agent that holds a virtual key calls the ``mcp_connect`` tool; the gateway answers with a
+short-lived link to ``/{alias}/authorize`` carrying a sealed ticket naming the key's owner and the
+server. The person opens the link, signs in at the upstream (Atlassian, Google, ...) and the
+gateway itself exchanges the code and stores the token under the ticket's owner. No gateway
+login is involved, and the ticket cannot be reused for another server or after it expires.
+"""
+
+import json
+import time
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Final
+from urllib.parse import urlencode
+
+if TYPE_CHECKING:
+    from litellm.proxy._types import UserAPIKeyAuth
+
+CONNECT_TOOL_NAME: Final = "mcp_connect"
+CONNECT_TICKET_PREFIX: Final = "llm_cticket_"
+CONNECT_TICKET_TTL_SECONDS: Final = 600
+
+CONNECT_TOOL_DEFINITION: Final = {
+    "name": CONNECT_TOOL_NAME,
+    "description": (
+        "Connect your account on an MCP server that needs a personal login (Trello, Google, ...). "
+        "Returns a link to open in a browser; after signing in the token is stored for you. "
+        "Call without arguments to list the servers you can connect."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {"server": {"type": "string", "description": "Server alias, e.g. trello."}},
+    },
+}
+
+
+def _encrypt(value: str) -> str:
+    from litellm.proxy.common_utils.encrypt_decrypt_utils import encrypt_value_helper
+
+    return encrypt_value_helper(value)
+
+
+def _decrypt(value: str) -> str | None:
+    from litellm.proxy.common_utils.encrypt_decrypt_utils import decrypt_value_helper
+
+    return decrypt_value_helper(value, "connect_ticket", return_original_value=False)
+
+
+def seal_connect_ticket(
+    user_id: str,
+    server_id: str,
+    *,
+    now: Callable[[], float] = time.time,
+    ttl_seconds: int = CONNECT_TICKET_TTL_SECONDS,
+) -> str:
+    payload: Final = json.dumps({"u": user_id, "s": server_id, "e": int(now()) + ttl_seconds}, sort_keys=True)
+    return CONNECT_TICKET_PREFIX + _encrypt(payload)
+
+
+def open_connect_ticket(ticket: str, server_id: str, *, now: Callable[[], float] = time.time) -> str | None:
+    """Return the ticket's owner when it is genuine, unexpired and issued for ``server_id``."""
+    if not ticket.startswith(CONNECT_TICKET_PREFIX):
+        return None
+    decrypted: Final = _decrypt(ticket[len(CONNECT_TICKET_PREFIX) :])
+    if not isinstance(decrypted, str):
+        return None
+    try:
+        data: Final = json.loads(decrypted)
+        owner, bound_server, expires = data["u"], data["s"], data["e"]
+    except (ValueError, KeyError, TypeError):
+        return None
+    if not (isinstance(owner, str) and owner and isinstance(bound_server, str) and isinstance(expires, int)):
+        return None
+    if bound_server != server_id or expires < now():
+        return None
+    return owner
+
+
+def _server_label(server: object) -> str:
+    return getattr(server, "alias", None) or getattr(server, "server_name", None) or getattr(server, "server_id", "")
+
+
+async def handle_connect_tool(
+    arguments: dict[str, object] | None,
+    user_api_key_auth: "UserAPIKeyAuth | None",
+    client_ip: str | None,
+):
+    from mcp.types import CallToolResult, TextContent
+
+    from litellm.proxy.mcp_server.oauth_utils import configured_proxy_base_url
+
+    def _reply(text: str, is_error: bool = False) -> CallToolResult:
+        return CallToolResult(content=[TextContent(type="text", text=text)], is_error=is_error)
+
+    user_id: Final = getattr(user_api_key_auth, "user_id", None)
+    base_url: Final = configured_proxy_base_url()
+    if not user_id:
+        return _reply("This key has no owner, so a personal login cannot be attached to it.", True)
+    if base_url is None:
+        return _reply("PROXY_BASE_URL is not configured on the gateway.", True)
+
+    from litellm.proxy.mcp_server.operations import _get_allowed_mcp_servers
+
+    allowed: Final = await _get_allowed_mcp_servers(user_api_key_auth=user_api_key_auth, mcp_servers=None, client_ip=client_ip)
+    connectable: Final = [s for s in allowed if s is not None and getattr(s, "needs_user_oauth_token", False)]
+    requested: Final = (arguments or {}).get("server")
+    if not isinstance(requested, str) or not requested.strip():
+        names: Final = ", ".join(sorted(_server_label(s) for s in connectable)) or "none"
+        return _reply(f"Servers you can connect: {names}")
+    wanted: Final = requested.strip().lower()
+    match: Final = next(
+        (
+            s
+            for s in connectable
+            if wanted in {str(_server_label(s)).lower(), str(getattr(s, "server_id", "")).lower()}
+        ),
+        None,
+    )
+    if match is None:
+        return _reply(f"No connectable server named '{requested}' for this key.", True)
+    ticket: Final = seal_connect_ticket(user_id, match.server_id)
+    query: Final = urlencode(
+        {
+            "ticket": ticket,
+            "client_id": _server_label(match),
+            "redirect_uri": f"{base_url}/callback",
+            "state": "connect",
+        }
+    )
+    link: Final = f"{base_url}/{_server_label(match)}/authorize?{query}"
+    minutes: Final = CONNECT_TICKET_TTL_SECONDS // 60
+    return _reply(f"Open this link in a browser and sign in (valid {minutes} min): {link}")
