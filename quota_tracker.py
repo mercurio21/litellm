@@ -8,6 +8,7 @@ LiteLLM_CredentialsTable.credential_info["quota"] (throttled, only on change).
 Loaded as a callback (litellm_settings.callbacks). It also registers:
   GET /quota      JSON, master key or admin UI session
   GET /ui/quota   one-page view for the admin
+  GET /ui/quota/data  same JSON, reachable with the UI session cookie (scoped to /ui)
 """
 import re
 import time
@@ -203,7 +204,7 @@ h1{font-size:20px;font-weight:600;margin:0 0 4px}.sub{color:var(--mfg);font-size
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const f=t=>t?new Date(t*1000).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'—';
 const P={anthropic:'Anthropic',chatgpt:'ChatGPT'};
-fetch('/quota',{credentials:'same-origin'}).then(r=>r.json()).then(d=>{
+fetch(location.pathname.replace(/\/?$/,'/')+'data',{credentials:'same-origin'}).then(r=>r.json()).then(d=>{
  const el=document.getElementById('r'),cs=d.credentials||[];
  if(!cs.length){el.outerHTML='<div class=empty>Данных пока нет — они появятся после первых запросов</div>';return}
  el.innerHTML=cs.map(c=>`<div class=card><div class=head><span class=name>${esc(c.name)}</span><span class=tag>${esc(P[c.provider]||c.provider)}</span></div>`+
@@ -237,6 +238,8 @@ def _install(tracker: "QuotaTracker") -> None:
     if any(getattr(r, "name", "") == "quota_page" for r in app.router.routes):
         return
     app.router.routes.insert(0, Route("/quota", quota_json, methods=["GET"], name="quota_json"))
+    # the admin UI scopes its session cookie to /ui, so the page must read its data from under /ui too
+    app.router.routes.insert(0, Route("/ui/quota/data", quota_json, methods=["GET"], name="quota_data"))
     for p in ("/ui/quota", "/ui/quota/"):
         app.router.routes.insert(0, Route(p, quota_page, methods=["GET"], name="quota_page"))
     verbose_proxy_logger.warning("quota_tracker: /quota and /ui/quota registered")
