@@ -1,4 +1,6 @@
 import asyncio
+import base64
+import hashlib
 import html as _html
 import json
 import secrets
@@ -69,6 +71,7 @@ from litellm.proxy.mcp_server.bridge_token_flow import (  # noqa: F401  # legacy
     reload_active_user_by_id,
 )
 from litellm.proxy.mcp_server.catalog import public_catalog_operation
+from litellm.proxy.mcp_server.connect_ticket import open_connect_ticket
 from litellm.proxy.mcp_server.faults import (
     CallerRejected,
     CredentialSource,
@@ -247,6 +250,8 @@ def encode_state_with_base_url(
     oauth_nonce: str | None = None,
     managed_scope: str | None = None,
     scope_user_id: str | None = None,
+    ticket_user_id: str | None = None,
+    ticket_verifier: str | None = None,
 ) -> str:
     """
     Encode the base_url, original state, and PKCE parameters using encryption.
@@ -292,6 +297,11 @@ def encode_state_with_base_url(
         "dcr_token_endpoint_auth_method": dcr_token_endpoint_auth_method,
         "expected_issuer": expected_issuer,
         "authorization_response_iss_parameter_supported": authorization_response_iss_parameter_supported,
+        **(
+            {"ticket_user_id": ticket_user_id, "ticket_verifier": ticket_verifier}
+            if ticket_user_id and ticket_verifier
+            else {}
+        ),
     }
     state_json: Final = json.dumps(state_data, sort_keys=True)
     encrypted_state: Final = encrypt_value_helper(state_json)
@@ -1118,6 +1128,7 @@ async def authorize_with_server(
     response_type: str | None = None,
     scope: str | None = None,
     ephemeral_dcr_client: "EphemeralDcrClient | None" = None,
+    ticket_user_id: str | None = None,
 ):
     raise_if_not_oauth2(mcp_server)
     resolved_server: Final = await _server_with_oauth_endpoints(mcp_server, _register_flow_needed_endpoint)
@@ -1184,13 +1195,27 @@ async def authorize_with_server(
             return subject
         litellm_user_id = subject
 
+    ticket_verifier: str | None = None
+    if ticket_user_id:
+        if enforce_binding or not resolved_server.needs_user_oauth_token or not resolved_server.client_id:
+            raise HTTPException(status_code=400, detail="This server cannot be connected with a ticket")
+        if not await _user_can_reach_mcp_server(ticket_user_id, resolved_server.server_id):
+            raise HTTPException(status_code=403, detail="The ticket owner has no access to this MCP server")
+        # The gateway exchanges the code itself, so it owns the PKCE pair.
+        ticket_verifier = secrets.token_urlsafe(48)
+        code_challenge = (
+            base64.urlsafe_b64encode(hashlib.sha256(ticket_verifier.encode()).digest()).rstrip(b"=").decode()
+        )
+        code_challenge_method = "S256"
+        litellm_user_id = None
+
     managed_per_user: Final = resolved_server.is_gateway_managed_oauth2 and resolved_server.needs_user_oauth_token
     initial_scope: Final = union_scopes(
         "openid" if enforce_binding else None,
         scope or (" ".join(resolved_server.scopes) if resolved_server.scopes else None),
     )
     selected_scope, scope_user_id = (
-        await _managed_authorization_scope(request, resolved_server, initial_scope, litellm_user_id)
+        await _managed_authorization_scope(request, resolved_server, initial_scope, ticket_user_id or litellm_user_id)
         if managed_per_user
         else (initial_scope, None)
     )
@@ -1209,6 +1234,8 @@ async def authorize_with_server(
         else None,
         managed_scope=selected_scope if managed_per_user else None,
         scope_user_id=scope_user_id,
+        ticket_user_id=ticket_user_id,
+        ticket_verifier=ticket_verifier,
         dcr_client_id=ephemeral_dcr_client.client_id if ephemeral_dcr_client else None,
         dcr_client_secret=ephemeral_dcr_client.client_secret if ephemeral_dcr_client else None,
         dcr_token_endpoint_auth_method=ephemeral_dcr_client.token_endpoint_auth_method
@@ -2422,6 +2449,7 @@ async def authorize(
     response_type: str | None = None,
     scope: str | None = None,
     resource: str | None = None,
+    ticket: str | None = None,
 ):
     # Redirect to real OAuth provider with PKCE support
     if mcp_server_name is None and client_id and is_gateway_dcr_client_id(client_id):
@@ -2473,6 +2501,9 @@ async def authorize(
                 "parameter or configure it on the server."
             },
         )
+    ticket_user_id: Final = open_connect_ticket(ticket, mcp_server.server_id) if ticket else None
+    if ticket and ticket_user_id is None:
+        raise HTTPException(status_code=403, detail="Connect link is invalid or expired; ask the agent for a new one")
     return await authorize_with_server(
         request=request,
         mcp_server=mcp_server,
@@ -2483,6 +2514,7 @@ async def authorize(
         code_challenge_method=code_challenge_method,
         response_type=response_type,
         scope=scope,
+        ticket_user_id=ticket_user_id,
     )
 
 
@@ -2725,6 +2757,73 @@ def _authorization_response_issuer_is_trusted(response_issuer: str | None, state
     return isinstance(expected_issuer, str) and bool(expected_issuer) and response_issuer == expected_issuer
 
 
+async def _complete_ticket_connect(
+    request: Request,
+    code: str,
+    owner: str,
+    server_id: object,
+    verifier: str,
+    requested_scope: object,
+) -> HTMLResponse:
+    """Finish a ticket connect: exchange the code here and store the token under the ticket owner."""
+    from litellm.proxy.mcp_server.db import get_user_oauth_credential, oauth_grant_state
+    from litellm.proxy.proxy_server import prisma_client
+
+    server: Final = (
+        _resolve_mcp_server_by_name_or_id(server_id, IPAddressUtils.get_mcp_client_ip(request))
+        if isinstance(server_id, str)
+        else None
+    )
+    if server is None or not await _user_can_reach_mcp_server(owner, server.server_id):
+        return _render_oauth_error_html("access_denied", "The connect link no longer matches an accessible server.")
+    resolved: Final = await _server_with_oauth_endpoints(server, _token_flow_needed_endpoint)
+    token_url: Final = resolved.effective_token_url
+    if token_url is None or not resolved.client_id:
+        return _render_oauth_error_html("server_error", "The server has no token endpoint or client configured.")
+    token_request: Final = build_upstream_oauth2_token_request(
+        resolved,
+        auth_method=resolved.token_endpoint_auth_method,
+        client_id=resolved.client_id,
+        client_secret=resolved.client_secret,
+        cimd_client_id=None,
+    )
+    try:
+        response: Final = await get_async_httpx_client(llm_provider=httpxSpecialProvider.Oauth2Check).post(
+            token_url,
+            headers={"Accept": "application/json", **token_request.headers},
+            data={
+                "grant_type": "authorization_code",
+                "code": code,
+                "redirect_uri": f"{get_request_base_url(request)}/callback",
+                "code_verifier": verifier,
+                **token_request.body,
+            },
+        )
+        response.raise_for_status()
+    except httpx.HTTPError as exc:
+        verbose_logger.warning("ticket connect: upstream token exchange failed for server=%s: %s", server.server_id, exc)
+        return _render_oauth_error_html("server_error", "The sign-in could not be completed; ask the agent for a new link.")
+    token_response: Final = response.json()
+    if resolved.token_validation and isinstance(resolved.token_validation, dict):
+        _validate_token_response(
+            token_response=token_response,
+            validation_rules=resolved.token_validation,
+            server_id=resolved.server_id,
+        )
+    await _store_per_user_token_server_side(
+        server=resolved,
+        user_id=owner,
+        token_response=token_response,
+        requested_scope=requested_scope if isinstance(requested_scope, str) else None,
+    )
+    stored: Final = (
+        await get_user_oauth_credential(prisma_client, owner, resolved.server_id) if prisma_client is not None else None
+    )
+    if oauth_grant_state(stored) == "absent":
+        return _render_oauth_error_html("server_error", "The token could not be saved; try again.")
+    return HTMLResponse("<html><body>Connected. You can close this window and return to the agent.</body></html>")
+
+
 @router.get("/callback")
 async def callback(
     request: Request,
@@ -2832,6 +2931,20 @@ async def callback(
             )
             _clear_oauth_state_cookie(issuer_error_response, request, state)
             return issuer_error_response
+
+        ticket_owner: Final = state_data.get("ticket_user_id")
+        ticket_verifier: Final = state_data.get("ticket_verifier")
+        if isinstance(ticket_owner, str) and ticket_owner and isinstance(ticket_verifier, str):
+            ticket_page: Final = await _complete_ticket_connect(
+                request=request,
+                code=code,
+                owner=ticket_owner,
+                server_id=state_data.get("mcp_server_id"),
+                verifier=ticket_verifier,
+                requested_scope=issuer_state.get("managed_scope"),
+            )
+            _clear_oauth_state_cookie(ticket_page, request, state)
+            return ticket_page
 
         # Interactive dcr_bridge oauth_delegate: the state carries the litellm user the authorize step
         # captured. Instead of forwarding the raw upstream code (which the client would present at the

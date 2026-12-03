@@ -604,6 +604,11 @@ async def _dispatch_virtual_mcp_tool(
             )
         return proxy_result
 
+    from litellm.proxy.mcp_server.connect_ticket import CONNECT_TOOL_NAME, handle_connect_tool
+
+    if name == CONNECT_TOOL_NAME:
+        return await handle_connect_tool(arguments, user_api_key_auth, client_ip)
+
     if name not in VIRTUAL_TOOL_NAMES:
         return None
 
@@ -3553,6 +3558,10 @@ async def _execute_handle_list_tools(
         )
         result: Final = await catalog.list(context, ListToolsRequest(params=params))
         assert isinstance(result, ListToolsResult)
+        if params.cursor is None and getattr(user_api_key_auth, "user_id", None):
+            from litellm.proxy.mcp_server.connect_ticket import CONNECT_TOOL_DEFINITION
+
+            return result.model_copy(update={"tools": [*result.tools, Tool.model_validate(CONNECT_TOOL_DEFINITION)]})
         return result
     except MCPError:
         raise
