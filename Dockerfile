@@ -3,8 +3,8 @@
 # files are taken from the same tag, so they match the installed package.
 # No patch logic lives here — all behaviour changes are commits in the tree.
 # To upgrade: rebase the fork on the new tag, bump LITELLM_TAG + digest below.
-ARG LITELLM_TAG=v1.112.0
-FROM ghcr.io/berriai/litellm:${LITELLM_TAG}@sha256:7e26f198655a9c3f5e920a3de3f99cb6a12d8e9ace2fa6259a95909f1f208dcd
+ARG LITELLM_TAG=v1.112.1
+FROM ghcr.io/berriai/litellm:${LITELLM_TAG}@sha256:2a7674629d3fe9307c7906a2d72488de6a875e27228fbe0332756753ec4d24b2
 
 USER root
 
