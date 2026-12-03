@@ -1976,9 +1976,11 @@ async def _get_byok_credential(
     if not user_id:
         return None
 
+    from litellm.proxy.mcp_server.yandex_iam import resolve_credential
+
     cached: Final = get_cached_byok_credential(user_id, mcp_server.server_id)
     if cached is not None:
-        return cached.credential
+        return await resolve_credential(cached.credential)
 
     from litellm.proxy.mcp_server.db import get_user_credential
     from litellm.proxy.proxy_server import prisma_client
@@ -1991,7 +1993,7 @@ async def _get_byok_credential(
         server_id=mcp_server.server_id,
     )
     cache_byok_credential(user_id, mcp_server.server_id, credential)
-    return credential
+    return await resolve_credential(credential)
 
 
 async def _check_byok_credential(

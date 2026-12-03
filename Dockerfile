@@ -30,6 +30,7 @@ COPY litellm/proxy/management_endpoints/model_management_endpoints.py ${SP}/lite
 COPY litellm/proxy/mcp_server/discoverable_endpoints.py ${SP}/litellm/proxy/mcp_server/discoverable_endpoints.py
 COPY litellm/proxy/mcp_server/connect_ticket.py ${SP}/litellm/proxy/mcp_server/connect_ticket.py
 COPY litellm/proxy/mcp_server/operations.py ${SP}/litellm/proxy/mcp_server/operations.py
+COPY litellm/proxy/mcp_server/yandex_iam.py ${SP}/litellm/proxy/mcp_server/yandex_iam.py
 
 # Admin UI. LITELLM_NON_ROOT=true makes the proxy serve /var/lib/litellm/ui, so
 # that copy is the one that matters; the packaged one is the fallback.
