@@ -208,3 +208,31 @@ class TestSemanticTextIndex:
         assert scores[1] is None
         assert (QUERY, "cached text", "OVERSIZED text") in embedder.calls
         assert ("OVERSIZED text",) in embedder.calls
+
+
+def test_router_embedder_sends_at_most_100_inputs_per_request(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    from litellm.proxy.common_utils import semantic_text_index
+    from litellm.proxy.common_utils.semantic_text_index import MAX_EMBEDDING_INPUTS_PER_REQUEST, router_embedder
+
+    monkeypatch.setattr(semantic_text_index, "embedding_spend_metadata", lambda user_api_key_dict: {})
+
+    sizes: list[int] = []  # mutable-ok: test spy recording request sizes
+
+    class FakeRouter:
+        async def aembedding(self, model, input, metadata):
+            sizes.append(len(input))
+            data = [{"embedding": [float(len(text))]} for text in input]
+            return SimpleNamespace(model_dump=lambda: {"data": data})
+
+    class FakeLogging:
+        async def pre_call_hook(self, user_api_key_dict, data, call_type):
+            return data
+
+    embed = router_embedder(FakeRouter(), "tool-embed", SimpleNamespace(), FakeLogging())  # type: ignore[arg-type]
+    texts = tuple("x" * (index % 7 + 1) for index in range(253))
+    vectors = asyncio.run(embed(texts))
+
+    assert sizes == [MAX_EMBEDDING_INPUTS_PER_REQUEST, MAX_EMBEDDING_INPUTS_PER_REQUEST, 53]
+    assert [vector[0] for vector in vectors] == [float(len(text)) for text in texts]

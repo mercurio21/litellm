@@ -27,6 +27,8 @@ Vector: TypeAlias = tuple[float, ...]
 DEFAULT_MAX_CACHED_VECTORS: Final = 5000
 """Ceiling on how many (embedding model, text) vectors one index keeps; the least recently searched are evicted first."""
 DEFAULT_TOO_LONG_TTL_SECONDS: Final = 3600.0
+MAX_EMBEDDING_INPUTS_PER_REQUEST: Final = 100
+"""Gemini embedding endpoints reject more than 100 inputs per request; other providers allow at least this many."""
 
 
 class Embedder(Protocol):
@@ -93,7 +95,7 @@ def router_embedder(
 ) -> Embedder:
     """Embeds through the router after the same key rate-limit, budget and guardrail pre-call hooks /embeddings runs."""
 
-    async def embed(texts: Sequence[str]) -> Sequence[Vector]:
+    async def embed_chunk(texts: Sequence[str]) -> Sequence[Vector]:
         request: Final = {
             "model": embedding_model,
             "input": list(texts),
@@ -110,6 +112,12 @@ def router_embedder(
             metadata=processed.metadata,
         )
         return tuple(item.embedding for item in _EmbeddingData.model_validate(response.model_dump()).data)
+
+    async def embed(texts: Sequence[str]) -> Sequence[Vector]:
+        vectors: Final[list[Vector]] = []  # mutable-ok: local accumulator for the chunked responses
+        for start in range(0, len(texts), MAX_EMBEDDING_INPUTS_PER_REQUEST):
+            vectors.extend(await embed_chunk(texts[start : start + MAX_EMBEDDING_INPUTS_PER_REQUEST]))
+        return tuple(vectors)
 
     return embed
 
