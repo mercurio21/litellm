@@ -52,3 +52,19 @@ def test_summary_lists_pending_first_and_connected_after():
 
 def test_summary_when_nothing_needs_login():
     assert ct.render_connect_summary([], []) == "No server needs a personal login for this key."
+
+
+@pytest.mark.parametrize(
+    "kwargs, expected",
+    [
+        (dict(needs_user_oauth_token=True, oauth_state="valid", is_byok=False, has_user_credential=None), True),
+        (dict(needs_user_oauth_token=True, oauth_state="refreshable", is_byok=False, has_user_credential=None), True),
+        (dict(needs_user_oauth_token=True, oauth_state="absent", is_byok=False, has_user_credential=None), False),
+        (dict(needs_user_oauth_token=True, oauth_state=None, is_byok=False, has_user_credential=None), False),
+        (dict(needs_user_oauth_token=False, oauth_state=None, is_byok=True, has_user_credential=True), True),
+        (dict(needs_user_oauth_token=False, oauth_state=None, is_byok=True, has_user_credential=False), False),
+        (dict(needs_user_oauth_token=False, oauth_state=None, is_byok=False, has_user_credential=None), True),
+    ],
+)
+def test_caller_connected_per_auth_type(kwargs, expected):
+    assert ct.caller_connected(**kwargs) is expected

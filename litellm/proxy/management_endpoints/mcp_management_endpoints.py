@@ -1388,6 +1388,32 @@ if MCP_AVAILABLE:
             )
         return await _get_user_scoped_mcp_server_list(sanitized_user_id)
 
+    async def _annotate_connected(
+        servers: Sequence[LiteLLM_MCPServerTable], user_api_key_dict: UserAPIKeyAuth
+    ) -> None:
+        """Set ``connected`` on every server for the caller: personal OAuth reads the stored grant, BYOK the stored
+        credential, the rest need no personal login. One answer for all auth types, so clients do not parse text."""
+        from litellm.proxy.mcp_server.connect_ticket import caller_connected
+        from litellm.proxy.mcp_server.db import get_user_oauth_credential, oauth_grant_state
+        from litellm.proxy.proxy_server import prisma_client as _prisma
+
+        user_id: Final = user_api_key_dict.user_id or ""
+        for server in servers:
+            registered = global_mcp_server_manager.get_mcp_server_by_id(server.server_id)
+            needs_oauth = bool(registered is not None and registered.needs_user_oauth_token)
+            state = None
+            if needs_oauth and user_id and _prisma is not None:
+                try:
+                    state = oauth_grant_state(await get_user_oauth_credential(_prisma, user_id, server.server_id))
+                except Exception:  # noqa: BLE001  # a storage hiccup shows the server as not connected, never hides it
+                    state = "absent"
+            server.connected = caller_connected(
+                needs_user_oauth_token=needs_oauth,
+                oauth_state=state,
+                is_byok=bool(getattr(server, "is_byok", False)),
+                has_user_credential=server.has_user_credential,
+            )
+
     @router.get(
         "/server",
         description="Returns the mcp server list with associated teams",
@@ -1504,6 +1530,8 @@ if MCP_AVAILABLE:
                 for server in redacted_mcp_servers:
                     if getattr(server, "is_byok", False):
                         server.has_user_credential = server.server_id in cred_set
+
+        await _annotate_connected(redacted_mcp_servers, user_api_key_dict)
 
         # Virtual keys only get a sanitized discovery view.
         if is_restricted_virtual_key:

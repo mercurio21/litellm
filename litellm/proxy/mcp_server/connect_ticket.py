@@ -44,6 +44,18 @@ def render_connect_summary(connected: list[str], pending: list[str]) -> str:
     return " ".join(parts) or "No server needs a personal login for this key."
 
 
+def caller_connected(*, needs_user_oauth_token: bool, oauth_state: str | None, is_byok: bool, has_user_credential: bool | None) -> bool:
+    """Whether the calling key can use a server without a sign-in step; the router's own answer for every auth type.
+
+    Personal OAuth: a stored grant (valid, or refreshable). BYOK: a stored user credential. Anything else needs no
+    personal login, so it is usable as is."""
+    if needs_user_oauth_token:
+        return oauth_state is not None and oauth_state != "absent"
+    if is_byok:
+        return bool(has_user_credential)
+    return True
+
+
 async def connection_status(
     user_api_key_auth: "UserAPIKeyAuth | None", client_ip: str | None
 ) -> tuple[list[str], list[str]]:

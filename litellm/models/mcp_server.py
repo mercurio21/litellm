@@ -107,6 +107,8 @@ class LiteLLM_MCPServerTable(LiteLLMPydanticObjectBase):
     byok_description: list[str] = Field(default_factory=list)
     byok_api_key_help_url: str | None = None
     has_user_credential: bool | None = None
+    # Can the calling key use this server right now, without a sign-in step? Filled per caller by the list endpoint.
+    connected: bool | None = None
     connected_app_reachable: bool | None = None
     source_url: str | None = None
     timeout: float | None = None
