@@ -320,7 +320,12 @@ async def _sign_in(
         _user_row = cast(
             LiteLLM_UserTable | None,
             await UserRepository(prisma_client).table.find_first(
-                where={"user_email": {"equals": username, "mode": "insensitive"}}
+                where={
+                    "OR": [
+                        {"user_email": {"equals": username, "mode": "insensitive"}},
+                        {"user_id": username},
+                    ]
+                }
             ),
         )
 
