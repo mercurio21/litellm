@@ -954,7 +954,10 @@ async def get_filtered_server_tools(
         if mcp_proxy_mode:
             from litellm.proxy.mcp_server.tool_search import with_mcp_proxy_identity
 
-            filtered_tools = [with_mcp_proxy_identity(tool, server.server_id) for tool in filtered_tools]
+            server_description = server.mcp_info.get("description") if server.mcp_info else None
+            filtered_tools = [
+                with_mcp_proxy_identity(tool, server.server_id, server_description) for tool in filtered_tools
+            ]
         else:
             filtered_tools = apply_display_name_overrides(filtered_tools, server)
 
