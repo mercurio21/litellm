@@ -18,6 +18,7 @@ def _load():
         "MCPProxyToolIdentity": dict,
         "_MCP_PROXY_IDENTITY_META_KEY": "litellm.ai/proxy_tool_identity",
         "_MCP_PROXY_SERVER_DESCRIPTION_META_KEY": _KEY,
+        "_MAX_SEARCHED_DESCRIPTION_CHARS": 2000,
     }
     exec(compile(ast.Module(body=body, type_ignores=[]), str(_SOURCE), "exec"), scope)
     return scope["with_mcp_proxy_identity"], scope["_tool_text"]
@@ -43,3 +44,9 @@ def test_server_description_is_searched_but_not_shown():
 def test_without_server_description_text_is_unchanged():
     assert tool_text(with_identity(_tool(), "srv")) == "google_gmail-list_drafts\nList drafts"
     assert tool_text(_tool()) == "google_gmail-list_drafts\nList drafts"
+
+
+def test_long_description_is_cut_for_the_index_only():
+    tool = Tool(name="docs-update_doc", description="x" * 36000, input_schema={"type": "object"})
+    assert len(tool_text(tool)) == len("docs-update_doc") + 1 + 2000
+    assert len(tool.description) == 36000

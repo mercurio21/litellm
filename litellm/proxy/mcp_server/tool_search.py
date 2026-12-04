@@ -214,6 +214,7 @@ _MCP_PROXY_IDENTITY_META_KEY: Final[str] = "litellm.ai/proxy_tool_identity"
 
 
 _MCP_PROXY_SERVER_DESCRIPTION_META_KEY: Final[str] = "litellm.ai/proxy_server_description"
+_MAX_SEARCHED_DESCRIPTION_CHARS: Final = 2000
 
 
 def with_mcp_proxy_identity(tool: Tool, server_id: str, server_description: str | None = None) -> Tool:
@@ -270,7 +271,11 @@ def _tool_text(tool: Tool) -> str:
     server_description: Final = None if tool.meta is None else tool.meta.get(_MCP_PROXY_SERVER_DESCRIPTION_META_KEY)
     return "\n".join(
         part
-        for part in (tool.name, tool.description or "", server_description if isinstance(server_description, str) else "")
+        for part in (
+            tool.name,
+            (tool.description or "")[:_MAX_SEARCHED_DESCRIPTION_CHARS],
+            server_description if isinstance(server_description, str) else "",
+        )
         if part
     )
 
