@@ -34,8 +34,8 @@ class VectorStore(Protocol):
 DEFAULT_MAX_CACHED_VECTORS: Final = 5000
 """Ceiling on how many (embedding model, text) vectors one index keeps; the least recently searched are evicted first."""
 DEFAULT_TOO_LONG_TTL_SECONDS: Final = 3600.0
-MAX_EMBEDDING_INPUTS_PER_REQUEST: Final = 100
-"""Gemini embedding endpoints reject more than 100 inputs per request; other providers allow at least this many."""
+MAX_EMBEDDING_INPUTS_PER_REQUEST: Final = 250
+"""Vertex AI, behind OpenRouter, rejects more than 250 inputs per request."""
 
 
 class Embedder(Protocol):
