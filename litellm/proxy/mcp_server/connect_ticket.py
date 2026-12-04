@@ -61,7 +61,7 @@ async def connection_status(
 ) -> tuple[list[str], list[str]]:
     """Split the key's personal-login servers into (connected, pending) for the key owner."""
     from litellm.proxy import proxy_server
-    from litellm.proxy.mcp_server.db import get_user_oauth_credential, oauth_grant_state
+    from litellm.proxy.mcp_server.db import get_user_oauth_credential, has_user_credential, oauth_grant_state
     from litellm.proxy.mcp_server.operations import _get_allowed_mcp_servers
 
     user_id: Final = getattr(user_api_key_auth, "user_id", None)
@@ -69,12 +69,15 @@ async def connection_status(
     connected: Final[list[str]] = []
     pending: Final[list[str]] = []
     for server in allowed:
-        if server is None or not getattr(server, "needs_user_oauth_token", False):
+        if not _connectable(server):
             continue
         state = "absent"
         if user_id and proxy_server.prisma_client is not None:
             try:
-                state = oauth_grant_state(await get_user_oauth_credential(proxy_server.prisma_client, user_id, server.server_id))
+                if getattr(server, "needs_user_oauth_token", False):
+                    state = oauth_grant_state(await get_user_oauth_credential(proxy_server.prisma_client, user_id, server.server_id))
+                elif await has_user_credential(proxy_server.prisma_client, user_id, server.server_id):
+                    state = "valid"
             except Exception:  # noqa: BLE001  # a storage hiccup must not hide the tool; show the server as pending
                 state = "absent"
         (pending if state == "absent" else connected).append(str(_server_label(server)))
@@ -129,6 +132,11 @@ def open_connect_ticket(ticket: str, server_id: str, *, now: Callable[[], float]
     return owner
 
 
+def _connectable(server: object) -> bool:
+    """A server that needs a personal sign-in: per-user OAuth, or a BYOK key typed into the gateway's form."""
+    return server is not None and (getattr(server, "needs_user_oauth_token", False) or getattr(server, "is_byok", False))
+
+
 def _server_label(server: object) -> str:
     return getattr(server, "alias", None) or getattr(server, "server_name", None) or getattr(server, "server_id", "")
 
@@ -155,7 +163,7 @@ async def handle_connect_tool(
     from litellm.proxy.mcp_server.operations import _get_allowed_mcp_servers
 
     allowed: Final = await _get_allowed_mcp_servers(user_api_key_auth=user_api_key_auth, mcp_servers=None, client_ip=client_ip)
-    connectable: Final = [s for s in allowed if s is not None and getattr(s, "needs_user_oauth_token", False)]
+    connectable: Final = [s for s in allowed if _connectable(s)]
     requested: Final = (arguments or {}).get("server")
     if not isinstance(requested, str) or not requested.strip():
         connected, pending = await connection_status(user_api_key_auth, client_ip)
@@ -172,6 +180,10 @@ async def handle_connect_tool(
     if match is None:
         return _reply(f"No connectable server named '{requested}' for this key.", True)
     ticket: Final = seal_connect_ticket(user_id, match.server_id)
+    minutes: Final = CONNECT_TICKET_TTL_SECONDS // 60
+    if not getattr(match, "needs_user_oauth_token", False):
+        byok_link: Final = f"{base_url}/v1/mcp/oauth/authorize?{urlencode({'ticket': ticket, 'server_id': match.server_id})}"
+        return _reply(f"Open this link in a browser and enter the key (valid {minutes} min): {byok_link}")
     query: Final = urlencode(
         {
             "ticket": ticket,
@@ -181,5 +193,4 @@ async def handle_connect_tool(
         }
     )
     link: Final = f"{base_url}/{_server_label(match)}/authorize?{query}"
-    minutes: Final = CONNECT_TICKET_TTL_SECONDS // 60
     return _reply(f"Open this link in a browser and sign in (valid {minutes} min): {link}")

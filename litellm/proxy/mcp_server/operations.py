@@ -1976,11 +1976,9 @@ async def _get_byok_credential(
     if not user_id:
         return None
 
-    from litellm.proxy.mcp_server.yandex_iam import resolve_credential
-
     cached: Final = get_cached_byok_credential(user_id, mcp_server.server_id)
     if cached is not None:
-        return await resolve_credential(cached.credential)
+        return await _byok_headers(mcp_server, cached.credential)
 
     from litellm.proxy.mcp_server.db import get_user_credential
     from litellm.proxy.proxy_server import prisma_client
@@ -1993,6 +1991,22 @@ async def _get_byok_credential(
         server_id=mcp_server.server_id,
     )
     cache_byok_credential(user_id, mcp_server.server_id, credential)
+    return await _byok_headers(mcp_server, credential)
+
+
+async def _byok_headers(mcp_server: MCPServer, credential: str | None) -> str | dict[str, str] | None:
+    """A multi-field BYOK key (``mcp_info.byok_fields``) is stored as JSON and sent as one header per field."""
+    from litellm.proxy.mcp_server.yandex_iam import resolve_credential
+
+    if credential and (mcp_server.mcp_info or {}).get("byok_fields"):
+        import json
+
+        try:
+            fields = json.loads(credential)
+        except ValueError:
+            fields = None
+        if isinstance(fields, dict):
+            return {str(k): str(v) for k, v in fields.items()}
     return await resolve_credential(credential)
 
 

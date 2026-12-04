@@ -68,3 +68,29 @@ def test_summary_when_nothing_needs_login():
 )
 def test_caller_connected_per_auth_type(kwargs, expected):
     assert ct.caller_connected(**kwargs) is expected
+
+
+def test_byok_server_is_connectable_and_gets_a_form_link(monkeypatch):
+    import asyncio
+    import sys
+    import types
+
+    class S:
+        server_id, alias, needs_user_oauth_token, is_byok = "srv-1", "tg", False, True
+
+    ops = types.ModuleType("litellm.proxy.mcp_server.operations")
+
+    async def _allowed(**_):
+        return [S()]
+
+    ops._get_allowed_mcp_servers = _allowed
+    utils = types.ModuleType("litellm.proxy.mcp_server.oauth_utils")
+    utils.configured_proxy_base_url = lambda: "https://gw"
+    monkeypatch.setitem(sys.modules, "litellm.proxy.mcp_server.operations", ops)
+    monkeypatch.setitem(sys.modules, "litellm.proxy.mcp_server.oauth_utils", utils)
+
+    auth = types.SimpleNamespace(user_id="u1")
+    result = asyncio.run(ct.handle_connect_tool({"server": "tg"}, auth, None))
+    text = result.content[0].text
+    assert "https://gw/v1/mcp/oauth/authorize?ticket=" in text and "server_id=srv-1" in text
+    assert "redirect_uri" not in text

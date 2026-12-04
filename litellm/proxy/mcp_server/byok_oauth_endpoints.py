@@ -15,6 +15,7 @@ Endpoints implemented here:
 import base64
 import hashlib
 import html as _html_module
+import json
 import time
 import uuid
 from typing import Final, cast
@@ -22,7 +23,7 @@ from urllib.parse import urlencode, urlparse
 
 import jwt
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
 from litellm._logging import verbose_proxy_logger
 from litellm.proxy._types import UserAPIKeyAuth
@@ -219,6 +220,15 @@ async def _byok_session_auth(request: Request) -> UserAPIKeyAuth:
     re-resolved against the DB so a revoked (logged-out) session cannot
     authorize BYOK writes. Programmatic BYOK management uses
     ``POST /v1/mcp/server/{id}/user-credential`` instead."""
+    form: Final = await request.form()
+    ticket: Final = form.get("ticket")
+    if isinstance(ticket, str) and ticket:
+        from litellm.proxy.mcp_server.connect_ticket import open_connect_ticket
+
+        owner: Final = open_connect_ticket(ticket, str(form.get("server_id") or ""))
+        if owner is None:
+            raise HTTPException(status_code=403, detail="Connect link is invalid or expired; ask the agent for a new one")
+        return UserAPIKeyAuth(api_key="connect_ticket", user_id=owner)
     user_id, session_key = _session_identity_from_cookie(request)
     if not user_id:
         raise HTTPException(status_code=401, detail="login_required")
@@ -238,6 +248,8 @@ def _build_authorize_html(
     server_id: str,
     access_items: list,
     help_url: str,
+    ticket: str = "",
+    fields: tuple[str, ...] = (),
 ) -> str:
     """Build the 2-step BYOK OAuth authorization page HTML."""
 
@@ -251,6 +263,7 @@ def _build_authorize_html(
     code_challenge_method = e(code_challenge_method)
     state = e(state)
     server_id = e(server_id)
+    ticket = e(ticket)
 
     # Build access checklist rows
     access_rows: Final = "".join(
@@ -266,6 +279,25 @@ def _build_authorize_html(
           </div>
           {access_rows}
         </div>"""
+
+    single_key_input: Final = f"""<label class="field-label">{server_name} API Key</label>
+      <input
+        type="password"
+        name="api_key"
+        id="apiKey"
+        class="key-input"
+        placeholder="Enter your API key"
+        required
+        autofocus
+        oninput="syncBtn()"
+      >"""
+    first_field_attrs: Final = ' id="apiKey" autofocus'
+    key_inputs: Final = single_key_input if not fields else "\n".join(
+        f'<label class="field-label">{e(f)}</label>'
+        f'<input type="password" name="field:{e(f)}" class="key-input" required oninput="syncBtn()"'
+        f'{first_field_attrs if i == 0 else ""}>'
+        for i, f in enumerate(fields)
+    )
 
     # Help link for step 2
     help_link_html = ""
@@ -600,18 +632,9 @@ def _build_authorize_html(
       <input type="hidden" name="state"                 value="{state}">
       <input type="hidden" name="server_id"             value="{server_id}">
       <input type="hidden" name="duration" id="durInput" value="until_revoked">
+      <input type="hidden" name="ticket"                value="{ticket}">
 
-      <label class="field-label">{server_name} API Key</label>
-      <input
-        type="password"
-        name="api_key"
-        id="apiKey"
-        class="key-input"
-        placeholder="Enter your API key"
-        required
-        autofocus
-        oninput="syncBtn()"
-      >
+      {key_inputs}
 
       {help_link_html}
 
@@ -755,6 +778,7 @@ async def byok_authorize_get(
     code_challenge_method: str | None = None,
     state: str | None = None,
     server_id: str | None = None,
+    ticket: str | None = None,
 ) -> HTMLResponse:
     """
     Show the BYOK API-key entry form.
@@ -766,20 +790,29 @@ async def byok_authorize_get(
     state change. The POST handler enforces ``user_api_key_auth`` and pins
     the stored credential to the authenticated session.
     """
-    if response_type != "code":
-        raise HTTPException(status_code=400, detail="response_type must be 'code'")
-    if not redirect_uri:
-        raise HTTPException(status_code=400, detail="redirect_uri is required")
-    # Validate here too so the user sees the rejection before typing their
-    # API key into the HTML form (the POST handler also validates).
-    validate_loopback_redirect_uri(redirect_uri)
-    if not code_challenge:
-        raise HTTPException(status_code=400, detail="code_challenge is required")
+    if ticket:
+        # A connect link from the agent's ``mcp_connect`` tool: the sealed ticket names the user, so no
+        # PKCE/redirect round trip — the key goes straight into the gateway's store.
+        from litellm.proxy.mcp_server.connect_ticket import open_connect_ticket
+
+        if open_connect_ticket(ticket, server_id or "") is None:
+            raise HTTPException(status_code=403, detail="Connect link is invalid or expired; ask the agent for a new one")
+    else:
+        if response_type != "code":
+            raise HTTPException(status_code=400, detail="response_type must be 'code'")
+        if not redirect_uri:
+            raise HTTPException(status_code=400, detail="redirect_uri is required")
+        # Validate here too so the user sees the rejection before typing their
+        # API key into the HTML form (the POST handler also validates).
+        validate_loopback_redirect_uri(redirect_uri)
+        if not code_challenge:
+            raise HTTPException(status_code=400, detail="code_challenge is required")
 
     # Resolve server metadata (name, description items, help URL).
     server_name = "MCP Server"
     access_items: list = []
     help_url = ""
+    fields: tuple[str, ...] = ()
     if server_id:
         try:
             from litellm.proxy.mcp_server.mcp_server_manager import (
@@ -792,6 +825,7 @@ async def byok_authorize_get(
                 server_name = srv.server_name or srv.name
                 access_items = list(srv.byok_description or [])
                 help_url = srv.byok_api_key_help_url or ""
+                fields = tuple(str(f) for f in (srv.mcp_info or {}).get("byok_fields") or ())
         except Exception:
             pass
 
@@ -801,13 +835,15 @@ async def byok_authorize_get(
         server_name=server_name,
         server_initial=server_initial,
         client_id=client_id or "",
-        redirect_uri=redirect_uri,
-        code_challenge=code_challenge,
+        redirect_uri=redirect_uri or "",
+        code_challenge=code_challenge or "",
         code_challenge_method=code_challenge_method or "S256",
         state=state or "",
         server_id=server_id or "",
         access_items=access_items,
         help_url=help_url,
+        ticket=ticket or "",
+        fields=fields,
     )
     return HTMLResponse(content=html)
 
@@ -816,20 +852,26 @@ async def byok_authorize_get(
 async def byok_authorize_post(
     request: Request,
     client_id: str = Form(default=""),
-    redirect_uri: str = Form(...),
-    code_challenge: str = Form(...),
+    redirect_uri: str = Form(default=""),
+    code_challenge: str = Form(default=""),
     code_challenge_method: str = Form(default="S256"),
     state: str = Form(default=""),
     server_id: str = Form(default=""),
-    api_key: str = Form(...),
+    api_key: str = Form(default=""),
+    ticket: str = Form(default=""),
     user_api_key_dict: UserAPIKeyAuth = Depends(_byok_session_auth),
-) -> RedirectResponse:
+) -> Response:
     """
     Process the BYOK API-key form submission.
 
     Stores a short-lived authorization code and redirects the client back to
     redirect_uri with ?code=...&state=... query parameters.
     """
+    if ticket:
+        return await _store_ticket_credential(request, server_id, api_key, user_api_key_dict)
+    if not code_challenge or not api_key:
+        raise HTTPException(status_code=422, detail="code_challenge and api_key are required")
+
     _purge_expired_codes()
 
     validate_loopback_redirect_uri(redirect_uri)
@@ -868,6 +910,25 @@ async def byok_authorize_post(
     separator: Final = "&" if "?" in redirect_uri else "?"
     location: Final = f"{redirect_uri}{separator}{params}"
     return RedirectResponse(url=location, status_code=302)
+
+
+async def _store_ticket_credential(request: Request, server_id: str, api_key: str, owner: UserAPIKeyAuth) -> Response:
+    """Save (or overwrite) the key typed on a connect-link page under the ticket's owner.
+
+    Several named fields are stored as one JSON object; the gateway sends each as its own upstream header."""
+    from litellm.proxy.mcp_server.server import _invalidate_byok_cred_cache
+    from litellm.proxy.proxy_server import prisma_client
+
+    form: Final = await request.form()
+    fields: Final = {k[len("field:") :]: v for k, v in form.items() if k.startswith("field:") and isinstance(v, str)}
+    credential: Final = json.dumps(fields) if fields else api_key
+    if not credential or (fields and not all(fields.values())):
+        raise HTTPException(status_code=422, detail="The key is empty")
+    if prisma_client is None or not owner.user_id:
+        raise HTTPException(status_code=503, detail="Database not connected")
+    await store_user_credential(prisma_client, owner.user_id, server_id, credential)
+    await _invalidate_byok_cred_cache(owner.user_id, server_id)
+    return HTMLResponse("<html><body>Connected. You can close this window and return to the agent.</body></html>")
 
 
 # ---------------------------------------------------------------------------
