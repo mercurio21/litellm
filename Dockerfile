@@ -32,6 +32,7 @@ COPY litellm/proxy/management_endpoints/mcp_management_endpoints.py ${SP}/litell
 COPY litellm/models/mcp_server.py ${SP}/litellm/models/mcp_server.py
 COPY litellm/proxy/mcp_server/discoverable_endpoints.py ${SP}/litellm/proxy/mcp_server/discoverable_endpoints.py
 COPY litellm/proxy/mcp_server/connect_ticket.py ${SP}/litellm/proxy/mcp_server/connect_ticket.py
+COPY litellm/proxy/mcp_server/byok_oauth_endpoints.py ${SP}/litellm/proxy/mcp_server/byok_oauth_endpoints.py
 COPY litellm/proxy/mcp_server/operations.py ${SP}/litellm/proxy/mcp_server/operations.py
 COPY litellm/proxy/mcp_server/catalog.py ${SP}/litellm/proxy/mcp_server/catalog.py
 COPY litellm/proxy/mcp_server/tool_search.py ${SP}/litellm/proxy/mcp_server/tool_search.py
