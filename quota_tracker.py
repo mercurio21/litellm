@@ -196,22 +196,28 @@ h1{font-size:20px;font-weight:600;margin:0 0 4px}.sub{color:var(--mfg);font-size
 .bar{height:8px;background:var(--muted);border-radius:999px;overflow:hidden;margin-top:6px}
 .bar i{display:block;height:100%;border-radius:999px;background:var(--ok)}.bar i.w{background:var(--warn)}.bar i.d{background:var(--bad)}
 .foot{margin-top:14px;font-size:12px;color:var(--mfg)}
+.top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+button{font:inherit;font-size:13px;padding:6px 14px;border:1px solid var(--border);border-radius:var(--r);background:var(--card);color:var(--fg);cursor:pointer;white-space:nowrap}
+button:hover{background:var(--muted)}button:disabled{opacity:.6;cursor:default}
 .empty{color:var(--mfg);padding:32px;text-align:center;border:1px dashed var(--border);border-radius:var(--r)}
 </style>
-<h1>Квоты провайдеров</h1><p class=sub>Остаток подписки по каждому credential. Обновляется по мере запросов.</p>
+<div class=top><div><h1>Квоты провайдеров</h1><p class=sub>Остаток подписки по каждому credential. Обновляется по мере запросов.</p></div><button id=b type=button>Обновить</button></div>
 <div id=r class=grid></div>
 <script>
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const f=t=>t?new Date(t*1000).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'—';
 const P={anthropic:'Anthropic',chatgpt:'ChatGPT'};
-fetch(location.pathname.replace(/\/?$/,'/')+'data',{credentials:'same-origin'}).then(r=>r.json()).then(d=>{
+const btn=document.getElementById('b');
+function load(){btn.disabled=true;return fetch(location.pathname.replace(/\/?$/,'/')+'data',{credentials:'same-origin',cache:'no-store'}).then(r=>r.json()).then(d=>{
  const el=document.getElementById('r'),cs=d.credentials||[];
- if(!cs.length){el.outerHTML='<div class=empty>Данных пока нет — они появятся после первых запросов</div>';return}
+ if(!cs.length){el.className='empty';el.innerHTML='Данных пока нет — они появятся после первых запросов';return}
+ el.className='grid';
  el.innerHTML=cs.map(c=>`<div class=card><div class=head><span class=name>${esc(c.name)}</span><span class=tag>${esc(P[c.provider]||c.provider)}</span></div>`+
   c.windows.map(w=>{const u=Math.min(Math.max(w.used_pct,0),100);return `<div class=row><b>${esc(w.label)}</b><span>${w.used_pct}% · сброс ${f(w.resets_at)}</span></div>
   <div class=bar><i class="${u>=90?'d':u>=70?'w':''}" style="width:${u}%"></i></div>`}).join('')+
   `<div class=foot>обновлено ${f(c.updated_at)}</div></div>`).join('');
-});
+}).finally(()=>{btn.disabled=false})}
+btn.onclick=load;load();
 </script>"""
 
 # the admin UI embeds this page in an iframe (general_settings.plugins) from the same origin

@@ -149,3 +149,8 @@ def test_anthropic_reports_only_present_windows():
 def test_page_reads_data_from_under_ui_so_session_cookie_is_sent():
     assert "fetch('/quota'" not in qt._PAGE
     assert "'data'" in qt._PAGE and "location.pathname" in qt._PAGE
+
+
+def test_page_has_refresh_button_that_refetches():
+    assert "<button id=b" in qt._PAGE and "btn.onclick=load" in qt._PAGE
+    assert "cache:'no-store'" in qt._PAGE
