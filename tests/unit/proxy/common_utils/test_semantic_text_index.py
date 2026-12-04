@@ -210,7 +210,7 @@ class TestSemanticTextIndex:
         assert ("OVERSIZED text",) in embedder.calls
 
 
-def test_router_embedder_sends_at_most_100_inputs_per_request(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_router_embedder_sends_at_most_250_inputs_per_request(monkeypatch: pytest.MonkeyPatch) -> None:
     from types import SimpleNamespace
 
     from litellm.proxy.common_utils import semantic_text_index
@@ -231,8 +231,8 @@ def test_router_embedder_sends_at_most_100_inputs_per_request(monkeypatch: pytes
             return data
 
     embed = router_embedder(FakeRouter(), "tool-embed", SimpleNamespace(), FakeLogging())  # type: ignore[arg-type]
-    texts = tuple("x" * (index % 7 + 1) for index in range(253))
+    texts = tuple("x" * (index % 7 + 1) for index in range(503))
     vectors = asyncio.run(embed(texts))
 
-    assert sizes == [MAX_EMBEDDING_INPUTS_PER_REQUEST, MAX_EMBEDDING_INPUTS_PER_REQUEST, 53]
+    assert sizes == [MAX_EMBEDDING_INPUTS_PER_REQUEST, MAX_EMBEDDING_INPUTS_PER_REQUEST, 3]
     assert [vector[0] for vector in vectors] == [float(len(text)) for text in texts]
