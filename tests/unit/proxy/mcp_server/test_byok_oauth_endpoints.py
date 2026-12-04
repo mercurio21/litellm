@@ -1994,3 +1994,94 @@ async def test_authenticated_browser_identity_checks_embedded_session(
     )
     request: Final = Request({"type": "http", "headers": [(b"cookie", ("token=" + cookie).encode())]})
     assert await get_authenticated_browser_user_id(request) == expected
+
+
+# ---------------------------------------------------------------------------
+# Connect-link (ticket) flow: the key goes straight into the gateway's store
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def ticket_store(monkeypatch):
+    import litellm.proxy.mcp_server.byok_oauth_endpoints as ep
+    import litellm.proxy.mcp_server.connect_ticket as ct
+    import litellm.proxy.mcp_server.server as srv
+    import litellm.proxy.proxy_server as ps
+
+    stored, invalidated = {}, []
+    monkeypatch.setattr(ct, "open_connect_ticket", lambda t, s: "owner-1" if (t, s) == ("good", "srv-1") else None)
+    monkeypatch.setattr(ps, "prisma_client", object())
+
+    async def _store(_db, user_id, server_id, credential):
+        stored[(user_id, server_id)] = credential
+
+    async def _invalidate(user_id, server_id):
+        invalidated.append((user_id, server_id))
+
+    monkeypatch.setattr(ep, "store_user_credential", _store)
+    monkeypatch.setattr(srv, "_invalidate_byok_cred_cache", _invalidate)
+    return stored, invalidated
+
+
+def test_ticket_form_renders_without_pkce(unauthenticated_client, ticket_store):
+    resp = unauthenticated_client.get("/v1/mcp/oauth/authorize", params={"ticket": "good", "server_id": "srv-1"})
+    assert resp.status_code == 200
+    assert 'name="ticket"' in resp.text and 'value="good"' in resp.text
+
+
+def test_ticket_form_rejects_bad_ticket(unauthenticated_client, ticket_store):
+    resp = unauthenticated_client.get("/v1/mcp/oauth/authorize", params={"ticket": "bad", "server_id": "srv-1"})
+    assert resp.status_code == 403
+
+
+def test_ticket_post_stores_and_overwrites_key(unauthenticated_client, ticket_store):
+    stored, invalidated = ticket_store
+    for key in ("first", "second"):
+        resp = unauthenticated_client.post(
+            "/v1/mcp/oauth/authorize", data={"ticket": "good", "server_id": "srv-1", "api_key": key}
+        )
+        assert resp.status_code == 200
+    assert stored == {("owner-1", "srv-1"): "second"}
+    assert invalidated == [("owner-1", "srv-1")] * 2
+
+
+def test_ticket_post_stores_several_fields_as_json(unauthenticated_client, ticket_store):
+    stored, _ = ticket_store
+    resp = unauthenticated_client.post(
+        "/v1/mcp/oauth/authorize",
+        data={"ticket": "good", "server_id": "srv-1", "field:X-Api-Id": "1", "field:X-Api-Hash": "h"},
+    )
+    assert resp.status_code == 200
+    assert json.loads(stored[("owner-1", "srv-1")]) == {"X-Api-Id": "1", "X-Api-Hash": "h"}
+
+
+def test_ticket_post_rejects_ticket_for_another_server(unauthenticated_client, ticket_store):
+    stored, _ = ticket_store
+    resp = unauthenticated_client.post(
+        "/v1/mcp/oauth/authorize", data={"ticket": "good", "server_id": "srv-2", "api_key": "k"}
+    )
+    assert resp.status_code == 403
+    assert stored == {}
+
+
+def test_build_authorize_html_renders_one_input_per_field():
+    from litellm.proxy.mcp_server.byok_oauth_endpoints import _build_authorize_html
+
+    html = _build_authorize_html(
+        server_name="T", server_initial="T", client_id="", redirect_uri="", code_challenge="",
+        code_challenge_method="S256", state="", server_id="s", access_items=[], help_url="",
+        ticket="t", fields=("X-Api-Id", "X-Api-Hash"),
+    )
+    assert 'name="field:X-Api-Id"' in html and 'name="field:X-Api-Hash"' in html
+    assert 'name="api_key"' not in html
+
+
+@pytest.mark.asyncio
+async def test_multi_field_credential_becomes_one_header_per_field():
+    from types import SimpleNamespace
+
+    from litellm.proxy.mcp_server.operations import _byok_headers
+
+    server = SimpleNamespace(mcp_info={"byok_fields": ["X-Api-Id", "X-Api-Hash"]})
+    assert await _byok_headers(server, '{"X-Api-Id": "1", "X-Api-Hash": "h"}') == {"X-Api-Id": "1", "X-Api-Hash": "h"}
+    assert await _byok_headers(SimpleNamespace(mcp_info=None), "plain") == "plain"
