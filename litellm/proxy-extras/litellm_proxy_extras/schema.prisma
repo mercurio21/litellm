@@ -2511,3 +2511,13 @@ model LiteLLM_PerformanceAlertState {
   completed_at DateTime?
   updated_at   DateTime  @default(now()) @updatedAt
 }
+
+// Durable cache of text embeddings (MCP tool search). The vector type needs the pgvector extension.
+model LiteLLM_TextEmbedding {
+  model      String
+  text_hash  String
+  embedding  Unsupported("vector")
+  updated_at DateTime @default(now())
+
+  @@id([model, text_hash])
+}
