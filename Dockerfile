@@ -36,6 +36,11 @@ COPY litellm/proxy/mcp_server/tool_snapshot.py ${SP}/litellm/proxy/mcp_server/to
 COPY litellm/proxy/mcp_server/yandex_iam.py ${SP}/litellm/proxy/mcp_server/yandex_iam.py
 COPY litellm/proxy/common_utils/semantic_text_index.py ${SP}/litellm/proxy/common_utils/semantic_text_index.py
 COPY litellm/proxy/common_utils/pgvector_store.py ${SP}/litellm/proxy/common_utils/pgvector_store.py
+COPY litellm/proxy-extras/litellm_proxy_extras/migrations/20261204000000_text_embedding_pgvector ${SP}/litellm_proxy_extras/migrations/20261204000000_text_embedding_pgvector
+COPY litellm/proxy-extras/litellm_proxy_extras/text_embedding.prisma /tmp/text_embedding.prisma
+RUN for f in ${SP}/litellm_proxy_extras/schema.prisma ${SP}/litellm/proxy/schema.prisma; do \
+      grep -q LiteLLM_TextEmbedding "$f" || cat /tmp/text_embedding.prisma >> "$f"; \
+    done && rm /tmp/text_embedding.prisma
 
 # Admin UI. LITELLM_NON_ROOT=true makes the proxy serve /var/lib/litellm/ui, so
 # that copy is the one that matters; the packaged one is the fallback.
