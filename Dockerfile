@@ -35,6 +35,7 @@ COPY litellm/proxy/mcp_server/tool_search.py ${SP}/litellm/proxy/mcp_server/tool
 COPY litellm/proxy/mcp_server/tool_snapshot.py ${SP}/litellm/proxy/mcp_server/tool_snapshot.py
 COPY litellm/proxy/mcp_server/yandex_iam.py ${SP}/litellm/proxy/mcp_server/yandex_iam.py
 COPY litellm/proxy/common_utils/semantic_text_index.py ${SP}/litellm/proxy/common_utils/semantic_text_index.py
+COPY litellm/proxy/common_utils/pgvector_store.py ${SP}/litellm/proxy/common_utils/pgvector_store.py
 
 # Admin UI. LITELLM_NON_ROOT=true makes the proxy serve /var/lib/litellm/ui, so
 # that copy is the one that matters; the packaged one is the fallback.

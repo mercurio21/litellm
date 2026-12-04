@@ -14,6 +14,7 @@ from fastapi import HTTPException
 from openai import OpenAIError
 from pydantic import ConfigDict
 
+from litellm._logging import verbose_proxy_logger
 from litellm.exceptions import BudgetExceededError, ContextWindowExceededError
 from litellm.types.llms.base import LiteLLMBaseModel
 
@@ -23,6 +24,14 @@ if TYPE_CHECKING:
     from litellm.router import Router
 
 Vector: TypeAlias = tuple[float, ...]
+
+
+class VectorStore(Protocol):
+    """Durable copy of the vector cache, so a restart does not re-embed every text."""
+
+    async def load(self, embedding_model: str, texts: Sequence[str]) -> Mapping[str, Vector]: ...
+
+    async def save(self, embedding_model: str, vectors: Mapping[str, Vector]) -> None: ...
 
 DEFAULT_MAX_CACHED_VECTORS: Final = 5000
 """Ceiling on how many (embedding model, text) vectors one index keeps; the least recently searched are evicted first."""
@@ -243,7 +252,9 @@ class SemanticTextIndex:
         max_entries: int = DEFAULT_MAX_CACHED_VECTORS,
         too_long_ttl_seconds: float = DEFAULT_TOO_LONG_TTL_SECONDS,
         clock: Callable[[], float] = time.monotonic,
+        store: VectorStore | None = None,
     ) -> None:
+        self._store: Final = store
         self._max_entries: Final = max_entries
         self._too_long_ttl_seconds: Final = too_long_ttl_seconds
         self._clock: Final = clock
@@ -301,6 +312,9 @@ class SemanticTextIndex:
         if not texts:
             return ()
         now: Final = self._clock()
+        warmup_failure: Final = await self._warm_up(embedding_model, texts, embed, now)
+        if warmup_failure is not None:
+            return warmup_failure
         embedded: Final = await _embed_query_and_texts(
             embed, query, texts, self._cached(embedding_model), self._too_long_for(embedding_model, now)
         )
@@ -309,14 +323,61 @@ class SemanticTextIndex:
         same_dimension: Final = _same_dimension(embedded.query_vector, embedded.vectors, texts)
         if embedded.failure is not None:
             if same_dimension:
+                known_before_failure: Final = self._cached(embedding_model)
+                await self._persist(
+                    embedding_model, {t: v for t, v in embedded.vectors.items() if t not in known_before_failure}
+                )
                 self._vectors = self._merged(embedding_model, embedded, texts)
                 self._too_long = self._merged_too_long(embedding_model, embedded, texts, now)
             return embedded.failure
         if not same_dimension:
             return EmbeddingFailed(reason=f"embedding model {embedding_model} returned vectors of mixed dimensions")
+        known: Final = self._cached(embedding_model)
         self._vectors = self._merged(embedding_model, embedded, texts)
         self._too_long = self._merged_too_long(embedding_model, embedded, texts, now)
+        await self._persist(embedding_model, {t: v for t, v in embedded.vectors.items() if t not in known})
         return tuple(
             cosine_similarity(embedded.query_vector, embedded.vectors[text]) if text in embedded.vectors else None
             for text in texts
         )
+
+    def _remember(self, embedding_model: str, vectors: Mapping[str, Vector]) -> None:
+        ordered: Final = MappingProxyType(
+            {**self._vectors, **{(embedding_model, text): vector for text, vector in vectors.items()}}
+        )
+        self._vectors = MappingProxyType(dict(islice(ordered.items(), max(len(ordered) - self._max_entries, 0), None)))
+
+    async def _persist(self, embedding_model: str, vectors: Mapping[str, Vector]) -> None:
+        if self._store is None or not vectors:
+            return
+        try:
+            await self._store.save(embedding_model, vectors)
+        except Exception as exc:  # noqa: BLE001 - the durable copy is best effort, search still has its vectors
+            verbose_proxy_logger.warning("could not store %d embeddings: %s", len(vectors), exc)
+
+    async def _warm_up(
+        self, embedding_model: str, texts: Sequence[str], embed: Embedder, now: float
+    ) -> EmbeddingFailed | None:
+        """Fill the cache before the search: from the store first, then in saved chunks of at most 100 texts.
+
+        A rate limit half way through a big corpus then keeps the chunks that already succeeded, instead of
+        throwing them away with the whole request."""
+        cached: Final = self._cached(embedding_model)
+        too_long: Final = self._too_long_for(embedding_model, now)
+        missing = tuple(dict.fromkeys(t for t in texts if t not in cached and t not in too_long))
+        if self._store is not None and missing:
+            try:
+                self._remember(embedding_model, await self._store.load(embedding_model, missing))
+            except Exception as exc:  # noqa: BLE001 - fall back to embedding
+                verbose_proxy_logger.warning("could not load stored embeddings: %s", exc)
+            cached_now: Final = self._cached(embedding_model)
+            missing = tuple(t for t in missing if t not in cached_now)
+        if len(missing) <= MAX_EMBEDDING_INPUTS_PER_REQUEST:
+            return None
+        for start in range(0, len(missing), MAX_EMBEDDING_INPUTS_PER_REQUEST):
+            chunk = await _embed_texts(embed, missing[start : start + MAX_EMBEDDING_INPUTS_PER_REQUEST])
+            await self._persist(embedding_model, chunk.vectors)
+            self._remember(embedding_model, chunk.vectors)
+            if chunk.failure is not None:
+                return chunk.failure
+        return None

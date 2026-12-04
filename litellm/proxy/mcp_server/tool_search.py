@@ -21,6 +21,7 @@ from typing_extensions import Buffer, ReadOnly, Required, assert_never
 import litellm
 from litellm.llms.litellm_proxy.skills.skill_search import DEFAULT_SKILL_SEARCH_TOP_K
 from litellm.proxy.agent_endpoints.agent_search import DEFAULT_AGENT_SEARCH_TOP_K
+from litellm.proxy.common_utils.pgvector_store import PgVectorStore
 from litellm.proxy.common_utils.semantic_text_index import (
     Embedder,
     EmbeddingFailed,
@@ -182,7 +183,7 @@ class SemanticToolRanker:
     index: SemanticTextIndex
 
 
-global_mcp_tool_search_index: Final = SemanticTextIndex()
+global_mcp_tool_search_index: Final = SemanticTextIndex(store=PgVectorStore())
 
 
 def mcp_tool_search_settings() -> MCPToolSearchSettings | ValidationError:
