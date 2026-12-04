@@ -212,9 +212,15 @@ def _scored_result(tool: Tool, score: float) -> ToolSearchResult:
 _MCP_PROXY_IDENTITY_META_KEY: Final[str] = "litellm.ai/proxy_tool_identity"
 
 
-def with_mcp_proxy_identity(tool: Tool, server_id: str) -> Tool:
+_MCP_PROXY_SERVER_DESCRIPTION_META_KEY: Final[str] = "litellm.ai/proxy_server_description"
+
+
+def with_mcp_proxy_identity(tool: Tool, server_id: str, server_description: str | None = None) -> Tool:
     identity: Final[MCPProxyToolIdentity] = {"server_id": server_id, "tool_name": tool.name}
-    return tool.model_copy(update={"meta": {**(tool.meta or {}), _MCP_PROXY_IDENTITY_META_KEY: identity}})
+    meta: Final = {**(tool.meta or {}), _MCP_PROXY_IDENTITY_META_KEY: identity}
+    if server_description:
+        meta[_MCP_PROXY_SERVER_DESCRIPTION_META_KEY] = server_description
+    return tool.model_copy(update={"meta": meta})
 
 
 def _mcp_proxy_identity(tool: Tool) -> MCPProxyToolIdentity:
@@ -256,7 +262,16 @@ def _proxy_schema_result(tool: Tool) -> MCPProxySchemaResult:
 
 
 def _tool_text(tool: Tool) -> str:
-    return "\n".join(part for part in (tool.name, tool.description or "") if part)
+    """Text that is searched: tool name, its description, and the admin's description of its server.
+
+    The server line is only searched, never shown, so it costs the agent no context.
+    """
+    server_description: Final = None if tool.meta is None else tool.meta.get(_MCP_PROXY_SERVER_DESCRIPTION_META_KEY)
+    return "\n".join(
+        part
+        for part in (tool.name, tool.description or "", server_description if isinstance(server_description, str) else "")
+        if part
+    )
 
 
 def _keyword_score(query: str, tool: Tool) -> float:

@@ -159,5 +159,6 @@ async def signed_out_proxy_tools(
         tools = await filter_tools_by_key_team_permissions(
             tools=tools, server_id=server.server_id, user_api_key_auth=user_api_key_auth
         )
-        result.extend(with_mcp_proxy_identity(t, server.server_id) for t in tools)
+        description = server.mcp_info.get("description") if server.mcp_info else None
+        result.extend(with_mcp_proxy_identity(t, server.server_id, description) for t in tools)
     return result
