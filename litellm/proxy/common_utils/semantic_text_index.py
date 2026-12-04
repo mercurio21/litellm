@@ -27,8 +27,6 @@ Vector: TypeAlias = tuple[float, ...]
 
 
 class VectorStore(Protocol):
-    """Durable copy of the vector cache, so a restart does not re-embed every text."""
-
     async def load(self, embedding_model: str, texts: Sequence[str]) -> Mapping[str, Vector]: ...
 
     async def save(self, embedding_model: str, vectors: Mapping[str, Vector]) -> None: ...
@@ -352,23 +350,20 @@ class SemanticTextIndex:
             return
         try:
             await self._store.save(embedding_model, vectors)
-        except Exception as exc:  # noqa: BLE001 - the durable copy is best effort, search still has its vectors
+        except Exception as exc:  # noqa: BLE001
             verbose_proxy_logger.warning("could not store %d embeddings: %s", len(vectors), exc)
 
     async def _warm_up(
         self, embedding_model: str, texts: Sequence[str], embed: Embedder, now: float
     ) -> EmbeddingFailed | None:
-        """Fill the cache before the search: from the store first, then in saved chunks of at most 100 texts.
-
-        A rate limit half way through a big corpus then keeps the chunks that already succeeded, instead of
-        throwing them away with the whole request."""
+        """Chunks are saved as they succeed, so a rate limit half way keeps the finished ones."""
         cached: Final = self._cached(embedding_model)
         too_long: Final = self._too_long_for(embedding_model, now)
         missing = tuple(dict.fromkeys(t for t in texts if t not in cached and t not in too_long))
         if self._store is not None and missing:
             try:
                 self._remember(embedding_model, await self._store.load(embedding_model, missing))
-            except Exception as exc:  # noqa: BLE001 - fall back to embedding
+            except Exception as exc:  # noqa: BLE001
                 verbose_proxy_logger.warning("could not load stored embeddings: %s", exc)
             cached_now: Final = self._cached(embedding_model)
             missing = tuple(t for t in missing if t not in cached_now)

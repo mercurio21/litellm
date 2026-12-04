@@ -49,7 +49,7 @@ def test_new_index_reads_vectors_from_the_store_instead_of_embedding_them() -> N
     embedder = CountingEmbedder()
     scores = asyncio.run(SemanticTextIndex(store=store).scores("q", texts, embedder, MODEL))
     assert isinstance(scores, tuple) and len(scores) == 5
-    assert embedder.calls == [1]  # only the query
+    assert embedder.calls == [1]
 
 
 def test_fresh_vectors_are_saved_so_a_restart_does_not_re_embed() -> None:
@@ -69,10 +69,10 @@ def test_rate_limit_mid_corpus_keeps_the_chunks_that_succeeded() -> None:
     index = SemanticTextIndex(store=store)
     result = asyncio.run(index.scores("q", texts, embedder, MODEL))
     assert not isinstance(result, tuple)
-    assert len(store.rows) == 200  # two chunks of 100 survived
+    assert len(store.rows) == 200
     retry = CountingEmbedder()
     done = asyncio.run(index.scores("q", texts, retry, MODEL))
-    assert isinstance(done, tuple) and sum(retry.calls) == 51  # 50 missing texts + the query
+    assert isinstance(done, tuple) and sum(retry.calls) == 51
 
 
 def test_a_broken_store_never_breaks_search() -> None:

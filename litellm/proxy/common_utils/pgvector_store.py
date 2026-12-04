@@ -1,9 +1,3 @@
-"""Durable vector cache for SemanticTextIndex, kept in Postgres with the pgvector extension.
-
-The table and the extension come from the Prisma migration 20261204000000_text_embedding_pgvector, which needs a
-Postgres image with pgvector.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -42,8 +36,6 @@ def _batches(items: Sequence[str], size: int) -> Sequence[Sequence[str]]:
 
 
 class PgVectorStore:
-    """Loads and saves (embedding model, text) -> vector rows through the proxy's Prisma client."""
-
     async def _db(self):
         from litellm.proxy import proxy_server
 
