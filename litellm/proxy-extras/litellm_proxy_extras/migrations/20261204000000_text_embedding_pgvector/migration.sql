@@ -1,6 +1,5 @@
 SET LOCAL lock_timeout = '10s';
 
--- Needs a Postgres with pgvector installed (for example the pgvector/pgvector image).
 CREATE EXTENSION IF NOT EXISTS vector;
 
 CREATE TABLE IF NOT EXISTS "LiteLLM_TextEmbedding" (
