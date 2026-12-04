@@ -391,7 +391,7 @@ if MCP_AVAILABLE:
         if tool_name == MCP_TOOL_SEARCH_TOOL_NAME:
             return await handle_mcp_tool_search(
                 query=tool_arguments.get("query", ""),
-                top_k=coerce_top_k(tool_arguments.get("top_k", 5)),
+                top_k=coerce_top_k(tool_arguments["top_k"]) if "top_k" in tool_arguments else None,
                 user_api_key_dict=user_api_key_dict,
                 client_ip=rest_client_ip,
                 mcp_auth_header=virtual_mcp_auth_header,

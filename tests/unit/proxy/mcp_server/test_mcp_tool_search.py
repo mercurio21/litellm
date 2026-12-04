@@ -243,6 +243,18 @@ class TestSearchMcpTools:
         assert "huge_tool" not in names
 
     @pytest.mark.asyncio
+    async def test_omitted_top_k_uses_the_configured_value(self) -> None:
+        settings: Final = MCPToolSearchSettings(embedding_model="emb", top_k=2)
+
+        default: Final = await search_mcp_tools("FX", CATALOG, None, settings, _ranker())
+        asked_for_one: Final = await search_mcp_tools("FX", CATALOG, 1, settings, _ranker())
+        asked_for_nine: Final = await search_mcp_tools("FX", CATALOG, 9, settings, _ranker())
+
+        assert _names(default) == [FX_TOOL.name, WEATHER_TOOL.name]
+        assert _names(asked_for_one) == [FX_TOOL.name]
+        assert _names(asked_for_nine) == [FX_TOOL.name, WEATHER_TOOL.name]
+
+    @pytest.mark.asyncio
     async def test_semantic_mode_finds_foreign_exchange_tool_for_fx(self) -> None:
         keyword_only = await search_mcp_tools("FX", CATALOG, 5, MCPToolSearchSettings(), ranker=None)
         assert _names(keyword_only) == []

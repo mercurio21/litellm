@@ -632,7 +632,7 @@ async def _dispatch_virtual_mcp_tool(
     if name == MCP_TOOL_SEARCH_TOOL_NAME:
         return await handle_mcp_tool_search(
             query=TypeAdapter(str).validate_python(args.get("query", "")),
-            top_k=coerce_top_k(args.get("top_k", 5)),
+            top_k=coerce_top_k(args["top_k"]) if "top_k" in args else None,
             user_api_key_dict=user_api_key_auth,
             client_ip=client_ip,
             mcp_servers=mcp_servers,

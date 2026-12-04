@@ -307,7 +307,7 @@ def search_tools(query: str, tools: Sequence[Tool], top_k: int = 5) -> tuple[Too
 async def rank_mcp_tools(
     query: str,
     tools: Sequence[Tool],
-    top_k: int,
+    top_k: int | None,
     settings: MCPToolSearchSettings,
     ranker: SemanticToolRanker | None,
 ) -> tuple[MCPToolSearchHit, ...] | EmbeddingFailed:
@@ -315,7 +315,7 @@ async def rank_mcp_tools(
     core_hits: Final = tuple(MCPToolSearchHit(tool) for tool in core)
     if not query:
         return core_hits
-    limit: Final = min(top_k, settings.top_k)
+    limit: Final = settings.top_k if top_k is None else min(top_k, settings.top_k)
     if ranker is None:
         scores: Final = tuple(_keyword_score(query, tool) for tool in rest)
         return (
@@ -339,7 +339,7 @@ async def rank_mcp_tools(
 async def search_mcp_tools(
     query: str,
     tools: Sequence[Tool],
-    top_k: int,
+    top_k: int | None,
     settings: MCPToolSearchSettings,
     ranker: SemanticToolRanker | None,
 ) -> tuple[ToolSearchResult, ...] | EmbeddingFailed:
@@ -386,7 +386,7 @@ _MCP_TOOL_SEARCH_DEFINITION: Final[VirtualToolDefinition] = {
                 "type": "string",
                 "description": "What the tool should do, matched against names and descriptions.",
             },
-            "top_k": {"type": "integer", "description": "Maximum number of results to return.", "default": 5},
+            "top_k": {"type": "integer", "description": "Maximum number of results to return. Omit to use the configured default."},
         },
         "required": _json_array("query"),
     },
@@ -563,7 +563,7 @@ async def handle_skill_search(query: str, top_k: int, user_api_key_dict: UserAPI
 
 async def handle_mcp_tool_search(
     query: str,
-    top_k: int,
+    top_k: int | None,
     user_api_key_dict: UserAPIKeyAuth,
     client_ip: str | None = None,
     mcp_servers: list[str] | None = None,
