@@ -482,65 +482,6 @@ def _build_authorize_html(
     text-decoration: none; margin: 8px 0 16px;
   }}
   .help-link:hover {{ text-decoration: underline; }}
-  /* Save toggle card */
-  .save-card {{
-    border: 1.5px solid #e2e8f0;
-    border-radius: 12px;
-    padding: 13px 15px;
-    margin-bottom: 6px;
-  }}
-  .save-row {{
-    display: flex; align-items: center; gap: 10px;
-  }}
-  .save-icon {{ font-size: 16px; }}
-  .save-label {{
-    flex: 1;
-    font-size: 14px; font-weight: 500; color: #1e293b;
-  }}
-  /* Toggle switch */
-  .toggle {{ position: relative; width: 44px; height: 24px; flex-shrink: 0; }}
-  .toggle input {{ opacity: 0; width: 0; height: 0; }}
-  .slider {{
-    position: absolute; inset: 0;
-    background: #e2e8f0;
-    border-radius: 24px; cursor: pointer;
-    transition: background 0.18s;
-  }}
-  .slider::before {{
-    content: '';
-    position: absolute;
-    width: 18px; height: 18px;
-    left: 3px; bottom: 3px;
-    background: white;
-    border-radius: 50%;
-    transition: transform 0.18s;
-    box-shadow: 0 1px 3px rgba(0,0,0,0.18);
-  }}
-  input:checked + .slider {{ background: #38bdf8; }}
-  input:checked + .slider::before {{ transform: translateX(20px); }}
-  /* Duration pills */
-  .duration-section {{ margin-top: 14px; }}
-  .duration-label {{
-    font-size: 12px; font-weight: 600;
-    color: #64748b; margin-bottom: 8px;
-    text-transform: uppercase; letter-spacing: 0.05em;
-  }}
-  .pills {{ display: flex; flex-wrap: wrap; gap: 7px; }}
-  .pill {{
-    padding: 6px 13px;
-    border: 1.5px solid #e2e8f0;
-    border-radius: 20px;
-    font-size: 13px; color: #475569;
-    cursor: pointer; background: white;
-    transition: all 0.13s;
-    user-select: none;
-  }}
-  .pill:hover {{ border-color: #94a3b8; }}
-  .pill.sel {{
-    border-color: #38bdf8;
-    color: #0284c7;
-    background: #e0f2fe;
-  }}
   /* Security note */
   .sec-note {{
     background: #f8fafc;
@@ -624,45 +565,24 @@ def _build_authorize_html(
     <h2 class="step-title" style="text-align:left;">Provide API Key</h2>
     <p class="step-subtitle" style="text-align:left;">Enter your {server_name} API key to authorize this connection.</p>
 
-    <form method="POST" id="authForm" onsubmit="prepareSubmit()">
+    <form method="POST" id="authForm">
       <input type="hidden" name="client_id"            value="{client_id}">
       <input type="hidden" name="redirect_uri"          value="{redirect_uri}">
       <input type="hidden" name="code_challenge"        value="{code_challenge}">
       <input type="hidden" name="code_challenge_method" value="{code_challenge_method}">
       <input type="hidden" name="state"                 value="{state}">
       <input type="hidden" name="server_id"             value="{server_id}">
-      <input type="hidden" name="duration" id="durInput" value="until_revoked">
       <input type="hidden" name="ticket"                value="{ticket}">
 
       {key_inputs}
 
       {help_link_html}
 
-      <div class="save-card">
-        <div class="save-row">
-          <span class="save-label">Save key for future use</span>
-          <label class="toggle">
-            <input type="checkbox" id="saveToggle" onchange="toggleDur()">
-            <span class="slider"></span>
-          </label>
-        </div>
-        <div id="durSection" class="duration-section" style="display:none;">
-          <div class="duration-label">Duration</div>
-          <div class="pills">
-            <div class="pill" onclick="selDur('1h',this)">1 hour</div>
-            <div class="pill sel" onclick="selDur('24h',this)">24 hours</div>
-            <div class="pill" onclick="selDur('7d',this)">7 days</div>
-            <div class="pill" onclick="selDur('30d',this)">30 days</div>
-            <div class="pill" onclick="selDur('until_revoked',this)">Until I revoke</div>
-          </div>
-        </div>
-      </div>
-
       <div class="sec-note">
         <span class="sec-icon">
           <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
         </span>
-        <p>Your key is stored securely and transmitted over HTTPS. It is never shared with third parties.</p>
+        <p>Your key is saved for future use, stored encrypted and transmitted over HTTPS. It is never shared with third parties.</p>
       </div>
 
       <button type="submit" class="btn-connect" id="connectBtn">
@@ -685,15 +605,6 @@ def _build_authorize_html(
     if (window.opener) window.close();
     else window.history.back();
   }}
-  function toggleDur() {{
-    const on = document.getElementById('saveToggle').checked;
-    document.getElementById('durSection').style.display = on ? 'block' : 'none';
-  }}
-  function selDur(val, el) {{
-    document.querySelectorAll('.pill').forEach(p => p.classList.remove('sel'));
-    el.classList.add('sel');
-    document.getElementById('durInput').value = val;
-  }}
   function syncBtn() {{
     const btn = document.getElementById('connectBtn');
     if (document.getElementById('apiKey').value.length > 0) {{
@@ -701,9 +612,6 @@ def _build_authorize_html(
     }} else {{
       btn.classList.remove('ready');
     }}
-  }}
-  function prepareSubmit() {{
-    // nothing extra needed — duration is already in the hidden input
   }}
 </script>
 </body>
