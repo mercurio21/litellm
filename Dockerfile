@@ -26,6 +26,10 @@ USER root
 
 ARG SP=/app/.venv/lib/python3.13/site-packages
 COPY litellm/proxy/auth/login_utils.py ${SP}/litellm/proxy/auth/login_utils.py
+COPY litellm/llms/openrouter/image_generation/__init__.py ${SP}/litellm/llms/openrouter/image_generation/__init__.py
+COPY litellm/llms/openrouter/image_generation/images_api_transformation.py ${SP}/litellm/llms/openrouter/image_generation/images_api_transformation.py
+COPY litellm/llms/openrouter/image_edit/__init__.py ${SP}/litellm/llms/openrouter/image_edit/__init__.py
+COPY litellm/llms/openrouter/image_edit/images_api_transformation.py ${SP}/litellm/llms/openrouter/image_edit/images_api_transformation.py
 COPY litellm/proxy/auth/litellm_license.py ${SP}/litellm/proxy/auth/litellm_license.py
 COPY litellm/proxy/management_endpoints/model_management_endpoints.py ${SP}/litellm/proxy/management_endpoints/model_management_endpoints.py
 COPY litellm/proxy/management_endpoints/mcp_management_endpoints.py ${SP}/litellm/proxy/management_endpoints/mcp_management_endpoints.py
