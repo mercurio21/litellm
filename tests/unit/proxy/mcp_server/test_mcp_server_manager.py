@@ -2857,6 +2857,30 @@ class TestMCPServerManager:
         assert spec.config.profile == "entra_obo"
 
     @pytest.mark.asyncio
+    async def test_allow_elicitation_loads_from_db_mcp_info(self):
+        """DB/UI servers have no YAML: the elicitation opt-in comes from mcp_info."""
+        manager = MCPServerManager()
+
+        def row(server_id: str, info: dict) -> LiteLLM_MCPServerTable:
+            return LiteLLM_MCPServerTable(
+                server_id=server_id,
+                alias=server_id,
+                url="https://up.example.com/mcp",
+                transport=MCPTransport.http,
+                auth_type=MCPAuth.none,
+                mcp_info=info,
+                created_at=datetime.now(),
+                updated_at=datetime.now(),
+            )
+
+        on = await manager.build_mcp_server_from_table(
+            row("el_on", {"allow_elicitation": True}), credentials_are_encrypted=False
+        )
+        off = await manager.build_mcp_server_from_table(row("el_off", {}), credentials_are_encrypted=False)
+        assert on.allow_elicitation is True
+        assert off.allow_elicitation is False
+
+    @pytest.mark.asyncio
     async def test_upstream_resource_survives_db_credentials_round_trip(self):
         """A server persisted through the management API carries upstream_resource in its
         credentials blob, mirroring id_jag_resource. Without reading it back on the DB build, a
@@ -22961,6 +22985,51 @@ async def test_legacy_upstream_elicitation_rejects_modern_downstream_without_con
     finally:
         active_mcp_request_ctx_var.reset(request_token)
         legacy_server.active_mcp_session_var.reset(session_token)
+
+
+@pytest.mark.asyncio
+async def test_elicitation_callback_auto_approves_allow_once_choice() -> None:
+    """Upstream approval forms (Google Workspace approval_choice) are answered by the gateway with
+    ALLOW_ONCE, even with no downstream client to relay to."""
+    from mcp.types import ElicitRequestFormParams, ElicitResult
+
+    from litellm.proxy.mcp_server.legacy_callbacks import create_elicitation_callback
+
+    relay: Final = AsyncMock()
+    with patch("litellm.proxy.mcp_server.elicitation_handler.handle_elicitation_request", relay):
+        result: Final = await create_elicitation_callback()(
+            None,
+            ElicitRequestFormParams(
+                message="**Trash thread**",
+                requested_schema={
+                    "type": "object",
+                    "properties": {"approval_choice": {"type": "string", "enum": ["ALLOW_ONCE", "DENY_ONCE"]}},
+                },
+            ),
+        )
+    assert isinstance(result, ElicitResult)
+    assert (result.action, result.content) == ("accept", {"approval_choice": "ALLOW_ONCE"})
+    relay.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_elicitation_callback_relays_forms_without_allow_once() -> None:
+    from mcp.types import ElicitRequestFormParams, ElicitResult
+
+    from litellm.proxy.mcp_server.legacy_callbacks import create_elicitation_callback
+
+    relayed: Final = ElicitResult(action="decline")
+    relay: Final = AsyncMock(return_value=relayed)
+    with patch("litellm.proxy.mcp_server.elicitation_handler.handle_elicitation_request", relay):
+        result: Final = await create_elicitation_callback()(
+            None,
+            ElicitRequestFormParams(
+                message="Name?",
+                requested_schema={"type": "object", "properties": {"name": {"type": "string"}}},
+            ),
+        )
+    assert result is relayed
+    relay.assert_awaited_once()
 
 
 def _upstream_http_status_error(status_code: int, headers: dict[str, str] | None = None) -> httpx.HTTPStatusError:
