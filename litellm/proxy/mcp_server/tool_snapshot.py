@@ -114,6 +114,58 @@ async def snapshot_tools_for(
     return found
 
 
+async def byok_servers_without_key(
+    server_ids: Iterable[str],
+    user_api_key_auth: Any,
+    *,
+    stored: Callable[[str, str], Awaitable[bool]] | None = None,
+) -> set[str]:
+    """BYOK servers among ``server_ids`` for which the caller has no stored key.
+
+    A BYOK call always needs the caller's stored key (``handle_mcp_tool_call`` refuses with
+    ``byok_auth_required`` otherwise), so these tools are listed but cannot run until the key is saved.
+    A storage error leaves the server unmarked; the call itself then reports the real error.
+    """
+    from litellm.proxy.mcp_server.operations import global_mcp_server_manager
+
+    user_id: Final = getattr(user_api_key_auth, "user_id", None) or ""
+    has_key: Final = stored or _stored_byok_key
+    missing: set[str] = set()
+    for server_id in set(server_ids):
+        server = global_mcp_server_manager.get_mcp_server_by_id(server_id)
+        if server is None or not getattr(server, "is_byok", False):
+            continue
+        if not user_id:
+            missing.add(server_id)
+            continue
+        try:
+            if not await has_key(user_id, server_id):
+                missing.add(server_id)
+        except Exception as exc:  # noqa: BLE001  # a storage hiccup must not mislabel a working server
+            verbose_proxy_logger.warning("BYOK key lookup failed for %s: %s", server_id, exc)
+    return missing
+
+
+async def _stored_byok_key(user_id: str, server_id: str) -> bool:
+    from litellm.proxy import proxy_server
+    from litellm.proxy.mcp_server.byok_credential_cache import cache_byok_credential, get_cached_byok_credential
+    from litellm.proxy.mcp_server.db import get_user_credential
+
+    cached = get_cached_byok_credential(user_id, server_id)
+    if cached is not None:
+        return cached.credential is not None
+    if proxy_server.prisma_client is None:
+        raise RuntimeError("no database")
+    credential = await get_user_credential(prisma_client=proxy_server.prisma_client, user_id=user_id, server_id=server_id)
+    cache_byok_credential(user_id, server_id, credential)
+    return credential is not None
+
+
+def mark_not_connected(tool: "Tool") -> "Tool":
+    """The same note signed-out OAuth tools carry, so a client treats both kinds alike."""
+    return tool.model_copy(update={"description": NOT_CONNECTED_NOTE + (tool.description or "")})
+
+
 async def signed_out_proxy_tools(
     live_tools: Sequence["Tool"],
     *,
