@@ -77,3 +77,52 @@ def test_remember_strips_prefix_and_writes_once_until_it_changes(monkeypatch):
     asyncio.run(run())
     assert len(writes) == 1
     assert writes[0][1][0]["name"] == "list_prs"
+
+
+def _with_servers(monkeypatch, servers):
+    ops = types.ModuleType("litellm.proxy.mcp_server.operations")
+    ops.global_mcp_server_manager = types.SimpleNamespace(get_mcp_server_by_id=servers.get)
+    monkeypatch.setitem(sys.modules, "litellm.proxy.mcp_server.operations", ops)
+
+
+def test_byok_server_without_a_stored_key_is_reported(monkeypatch):
+    _with_servers(monkeypatch, {
+        "ys": types.SimpleNamespace(is_byok=True),
+        "yt": types.SimpleNamespace(is_byok=True),
+        "gh": types.SimpleNamespace(is_byok=False),
+    })
+    saved = {("u1", "yt")}
+
+    async def stored(user_id, server_id):
+        return (user_id, server_id) in saved
+
+    caller = types.SimpleNamespace(user_id="u1")
+    missing = asyncio.run(ts.byok_servers_without_key(["ys", "yt", "gh", "ys", "gone"], caller, stored=stored))
+    assert missing == {"ys"}
+
+
+def test_byok_key_lookup_error_leaves_the_server_unmarked(monkeypatch):
+    _with_servers(monkeypatch, {"ys": types.SimpleNamespace(is_byok=True)})
+
+    async def stored(user_id, server_id):
+        raise RuntimeError("db down")
+
+    caller = types.SimpleNamespace(user_id="u1")
+    assert asyncio.run(ts.byok_servers_without_key(["ys"], caller, stored=stored)) == set()
+
+
+def test_byok_caller_without_identity_cannot_use_the_server(monkeypatch):
+    _with_servers(monkeypatch, {"ys": types.SimpleNamespace(is_byok=True)})
+
+    async def stored(user_id, server_id):
+        raise AssertionError("not consulted without a user")
+
+    caller = types.SimpleNamespace(user_id=None)
+    assert asyncio.run(ts.byok_servers_without_key(["ys"], caller, stored=stored)) == {"ys"}
+
+
+def test_mark_not_connected_uses_the_oauth_note():
+    tool = Tool(name="yandex_search-search", description="Search the web", input_schema={"type": "object"})
+    marked = ts.mark_not_connected(tool)
+    assert marked.description == ts.NOT_CONNECTED_NOTE + "Search the web"
+    assert marked.name == tool.name and tool.description == "Search the web"

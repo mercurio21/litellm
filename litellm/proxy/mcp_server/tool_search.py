@@ -666,13 +666,25 @@ async def handle_mcp_proxy_tool(
             if settings.embedding_model is not None and llm_router is not None
             else None
         )
-        from litellm.proxy.mcp_server.tool_snapshot import signed_out_proxy_tools
+        from litellm.proxy.mcp_server.tool_snapshot import (
+            byok_servers_without_key,
+            mark_not_connected,
+            signed_out_proxy_tools,
+        )
 
         signed_out: Final = await signed_out_proxy_tools(
             listing.tools, user_api_key_auth=user_api_key_dict, mcp_servers=mcp_servers, client_ip=client_ip
         )
+        # BYOK servers list their tools without the caller's key but refuse every call until it is saved:
+        # mark them like signed-out OAuth tools, so the agent knows to connect instead of reporting a failure.
+        keyless: Final = await byok_servers_without_key(
+            (_mcp_proxy_identity(t)["server_id"] for t in listing.tools), user_api_key_dict
+        )
+        live: Final = [
+            mark_not_connected(t) if _mcp_proxy_identity(t)["server_id"] in keyless else t for t in listing.tools
+        ]
         results: Final = await rank_mcp_tools(
-            str(arguments.get("query", "")), [*listing.tools, *signed_out], 5, settings, ranker
+            str(arguments.get("query", "")), [*live, *signed_out], 5, settings, ranker
         )
         if isinstance(results, EmbeddingFailed):
             return _text_tool_result(results.reason, is_error=True)
@@ -721,6 +733,21 @@ async def handle_mcp_proxy_tool(
         return _text_tool_result(json.dumps(_proxy_schema_result(tool)), is_error=False)
     if name != MCP_PROXY_CALL_TOOL_NAME:
         raise HTTPException(status_code=400, detail=f"Unknown MCP proxy tool: {name}")
+
+    from litellm.proxy.mcp_server.tool_snapshot import byok_servers_without_key
+
+    tool_server_id: Final = _mcp_proxy_identity(tool)["server_id"]
+    if await byok_servers_without_key([tool_server_id], user_api_key_dict):
+        # The call would only fail with byok_auth_required; answer with the key form's link, as for OAuth.
+        from litellm.proxy.mcp_server.connect_ticket import _server_label, handle_connect_tool
+        from litellm.proxy.mcp_server.operations import global_mcp_server_manager
+
+        byok_owner: Final = global_mcp_server_manager.get_mcp_server_by_id(tool_server_id)
+        return await handle_connect_tool(
+            {"server": _server_label(byok_owner) if byok_owner is not None else tool_server_id},
+            user_api_key_dict,
+            client_ip,
+        )
 
     tool_arguments: Final = arguments.get("arguments", {})
     if not isinstance(tool_arguments, dict):
