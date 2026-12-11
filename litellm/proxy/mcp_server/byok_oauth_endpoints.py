@@ -19,7 +19,7 @@ import json
 import time
 import uuid
 from typing import Final, cast
-from urllib.parse import urlencode, urlparse
+from urllib.parse import quote, urlencode, urlparse
 
 import jwt
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
@@ -299,7 +299,10 @@ def _build_authorize_html(
         for i, f in enumerate(fields)
     )
 
-    # Help link for step 2
+    # Help link for step 2. "{ticket}"/"{server_id}" in it are filled in, so a server can send
+    # the user to its own login page (e.g. Telegram QR) that posts the key back with the ticket.
+    if ticket and help_url:
+        help_url = help_url.replace("{ticket}", quote(ticket)).replace("{server_id}", quote(server_id))
     help_link_html = ""
     if help_url:
         help_link_html = (

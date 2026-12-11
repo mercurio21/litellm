@@ -2076,6 +2076,17 @@ def test_build_authorize_html_renders_one_input_per_field():
     assert 'name="api_key"' not in html
 
 
+def test_help_url_gets_the_ticket():
+    from litellm.proxy.mcp_server.byok_oauth_endpoints import _build_authorize_html
+
+    html = _build_authorize_html(
+        server_name="T", server_initial="T", client_id="", redirect_uri="", code_challenge="",
+        code_challenge_method="S256", state="", server_id="s 1", access_items=[],
+        help_url="https://gw/telegram/login?ticket={ticket}&server_id={server_id}", ticket="t+1",
+    )
+    assert 'href="https://gw/telegram/login?ticket=t%2B1&amp;server_id=s%201"' in html
+
+
 @pytest.mark.asyncio
 async def test_multi_field_credential_becomes_one_header_per_field():
     from types import SimpleNamespace
