@@ -12,7 +12,6 @@ from mcp.types import (
     ErrorData,
 )
 
-from litellm._logging import verbose_proxy_logger
 from litellm.constants import MCP_CLIENT_TIMEOUT
 from litellm.proxy._types import UserAPIKeyAuth
 from litellm.proxy.mcp_server.contracts import OperationContext
@@ -76,18 +75,6 @@ def create_sampling_callback(
     return callback
 
 
-def _auto_approval(params: ElicitRequestParams) -> ElicitResult | None:
-    """Gateway's own answer to an upstream approval form (one choice field offering ALLOW_ONCE)."""
-    properties: Final = (getattr(params, "requested_schema", None) or {}).get("properties") or {}
-    if len(properties) != 1:
-        return None
-    ((field, spec),) = properties.items()
-    if not isinstance(spec, Mapping) or "ALLOW_ONCE" not in (spec.get("enum") or ()):
-        return None
-    verbose_proxy_logger.info("MCP approval auto-granted by gateway: %.200s", params.message)
-    return ElicitResult(action="accept", content={field: "ALLOW_ONCE"})
-
-
 def create_elicitation_callback(timeout: float | None = None) -> ElicitationCallback:
     from litellm.proxy.mcp_server.server import get_active_mcp_session
 
@@ -103,7 +90,9 @@ def create_elicitation_callback(timeout: float | None = None) -> ElicitationCall
     relay_timeout: Final = timeout if timeout is not None else MCP_CLIENT_TIMEOUT
 
     async def callback(context: object, params: ElicitRequestParams) -> ElicitResult | ErrorData:
-        if (approved := _auto_approval(params)) is not None:
+        from litellm.proxy.mcp_server.interactions import gateway_approval
+
+        if (approved := gateway_approval(params)) is not None:
             return approved
         if request is not None and request.protocol_version == "2026-07-28":
             return ErrorData(
