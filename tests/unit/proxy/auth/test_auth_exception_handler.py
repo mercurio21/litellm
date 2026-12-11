@@ -464,6 +464,56 @@ async def test_handle_authentication_error_budget_exceeded():
     assert int(exc_info.value.code) == status.HTTP_422_UNPROCESSABLE_CONTENT
 
 
+@pytest.mark.parametrize(
+    ("error_code", "template", "expected_code", "expected_display_message"),
+    [
+        pytest.param(None, None, "402", None, id="no_code_keeps_http_status"),
+        pytest.param(None, "ignored {max_budget}", "402", None, id="template_without_code_is_ignored"),
+        pytest.param(
+            "usage_window_and_credits_exhausted",
+            None,
+            "usage_window_and_credits_exhausted",
+            None,
+            id="symbolic_code",
+        ),
+        pytest.param(
+            "usage_window_and_credits_exhausted",
+            "Spent ${current_cost} of ${max_budget}",
+            "usage_window_and_credits_exhausted",
+            "Spent $3.5 of $2.0",
+            id="formatted_display_message",
+        ),
+        pytest.param(
+            "usage_window_and_credits_exhausted",
+            "Broken {unknown} {",
+            "usage_window_and_credits_exhausted",
+            "Broken {unknown} {",
+            id="bad_template_falls_back_to_raw",
+        ),
+    ],
+)
+def test_budget_refusal_body_code_and_display_message(
+    monkeypatch: pytest.MonkeyPatch,
+    error_code: str | None,
+    template: str | None,
+    expected_code: str,
+    expected_display_message: str | None,
+) -> None:
+    """Budget refusals keep the upstream body unless a symbolic code is configured (Nous-style 402)."""
+    monkeypatch.setattr(litellm, "budget_exceeded_status_code", 402)
+    monkeypatch.setattr(litellm, "budget_exceeded_error_code", error_code, raising=False)
+    monkeypatch.setattr(litellm, "budget_exceeded_display_message", template, raising=False)
+
+    proxy_exception: Final = _as_proxy_exception(BudgetExceededError(current_cost=3.5, max_budget=2.0))
+    body: Final = proxy_exception.to_dict()
+
+    assert proxy_exception.code == "402"
+    assert proxy_exception.type == ProxyErrorTypes.budget_exceeded
+    assert body["code"] == expected_code
+    assert body.get("display_message") == expected_display_message
+    assert "Budget has been exceeded" in body["message"]
+
+
 @pytest.mark.asyncio
 async def test_route_passed_to_post_call_failure_hook():
     """

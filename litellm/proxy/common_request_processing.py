@@ -131,7 +131,14 @@ from litellm.litellm_core_utils.streaming_handler import (
 )
 from litellm.litellm_core_utils.tool_fields import DropPolicy, MalformedField, drop_policy, resolve_tool_fields
 from litellm.llms.openai.responses.guardrail_translation.handler import OpenAIResponsesHandler
-from litellm.proxy._types import LiteLLMRoutes, LitellmUserRoles, ProxyErrorTypes, ProxyException, UserAPIKeyAuth
+from litellm.proxy._types import (
+    LiteLLMRoutes,
+    LitellmUserRoles,
+    ProxyErrorTypes,
+    ProxyException,
+    UserAPIKeyAuth,
+    budget_exceeded_proxy_exception,
+)
 from litellm.proxy.anthropic_endpoints.answered_status import is_provider_overload, with_openai_overload_status
 from litellm.proxy.auth.auth_checks import (
     can_key_call_resolved_model,
@@ -1278,12 +1285,7 @@ async def _enforce_guardrail_added_tag_budgets(
             valid_token=user_api_key_dict,
         )
     except litellm.BudgetExceededError as e:
-        raise ProxyException(
-            message=e.message,
-            type=ProxyErrorTypes.budget_exceeded,
-            param=None,
-            code=e.status_code,
-        ) from e
+        raise budget_exceeded_proxy_exception(e) from e
 
 
 SseDataPayload: TypeAlias = Callable[[str | bytes], str | None]
