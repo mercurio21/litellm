@@ -38,6 +38,9 @@ COPY litellm/proxy/mcp_server/discoverable_endpoints.py ${SP}/litellm/proxy/mcp_
 COPY litellm/proxy/mcp_server/connect_ticket.py ${SP}/litellm/proxy/mcp_server/connect_ticket.py
 COPY litellm/proxy/mcp_server/byok_oauth_endpoints.py ${SP}/litellm/proxy/mcp_server/byok_oauth_endpoints.py
 COPY litellm/proxy/mcp_server/operations.py ${SP}/litellm/proxy/mcp_server/operations.py
+COPY litellm/proxy/mcp_server/interactions.py ${SP}/litellm/proxy/mcp_server/interactions.py
+COPY litellm/proxy/mcp_server/legacy_callbacks.py ${SP}/litellm/proxy/mcp_server/legacy_callbacks.py
+COPY litellm/proxy/mcp_server/mcp_server_manager.py ${SP}/litellm/proxy/mcp_server/mcp_server_manager.py
 COPY litellm/proxy/mcp_server/catalog.py ${SP}/litellm/proxy/mcp_server/catalog.py
 COPY litellm/proxy/mcp_server/tool_search.py ${SP}/litellm/proxy/mcp_server/tool_search.py
 COPY litellm/proxy/mcp_server/tool_snapshot.py ${SP}/litellm/proxy/mcp_server/tool_snapshot.py
@@ -62,7 +65,7 @@ COPY anthropic_oauth_identity.py /app/anthropic_oauth_identity.py
 COPY quota_tracker.py /app/quota_tracker.py
 
 # Fail the build if the overlay does not import against the base image.
-RUN python -c "import litellm.proxy.proxy_server, quota_tracker, litellm.proxy.auth.litellm_license as l; assert l.LicenseCheck().is_premium() is True"
+RUN python -c "import litellm.proxy.proxy_server, litellm.proxy.mcp_server.interactions, litellm.proxy.mcp_server.legacy_callbacks, quota_tracker, litellm.proxy.auth.litellm_license as l; assert l.LicenseCheck().is_premium() is True"
 
 USER 65532:0
 
