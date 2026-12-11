@@ -270,7 +270,7 @@ class MCPServer(LiteLLMBaseModel):
     # ``None`` in default-prefix mode.
     short_prefix: str | None = None
     allow_sampling: bool = False
-    allow_elicitation: bool = False
+    allow_elicitation: bool = True
     model_config = ConfigDict(arbitrary_types_allowed=True)
 
     def __repr__(self) -> str:

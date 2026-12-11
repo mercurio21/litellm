@@ -2995,7 +2995,7 @@ class MCPServerManager:
                 client_assertion_signing_alg=server_config.get("client_assertion_signing_alg", "RS256"),
                 token_exchange_profile=server_config.get("token_exchange_profile", "rfc8693"),
                 allow_sampling=bool(server_config.get("allow_sampling", False)),
-                allow_elicitation=bool(server_config.get("allow_elicitation", False)),
+                allow_elicitation=bool(server_config.get("allow_elicitation", True)),
                 timeout=server_config.get("timeout", None),
                 max_concurrent_requests=server_config.get("max_concurrent_requests", None),
                 rpm=server_config.get("rpm", None),
@@ -3497,7 +3497,7 @@ class MCPServerManager:
             protocol_version=TypeAdapter(MCPUpstreamProtocol).validate_python(
                 _mcp_info.get("protocol_version", "auto")
             ),
-            allow_elicitation=bool(_mcp_info.get("allow_elicitation", False)),
+            allow_elicitation=bool(_mcp_info.get("allow_elicitation", True)),
             alias=getattr(mcp_server, "alias", None),
             server_name=getattr(mcp_server, "server_name", None),
             url=mcp_server.url,
