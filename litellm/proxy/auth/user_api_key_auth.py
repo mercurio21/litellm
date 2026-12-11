@@ -151,6 +151,7 @@ from litellm.proxy.auth.impersonation import (
 from litellm.proxy.auth.impersonation import (
     UserLookup as ImpersonationUserLookup,
 )
+from litellm.proxy.auth.keep_going import keep_going_on_credits
 from litellm.proxy.auth.network import TrustedProxyConfig, resolve_network_context
 from litellm.proxy.auth.oauth2_check import Oauth2Handler
 from litellm.proxy.auth.oauth2_proxy_hook import handle_oauth2_proxy_request
@@ -3516,6 +3517,39 @@ async def user_api_key_auth(
         service_target(AUTH_OBJECTS_TARGET),
         spend_counter_batch_scope(_spend_counter_store()),
     ):
+        from litellm.proxy.proxy_server import (
+            general_settings,  # pyright: ignore[reportUnknownVariableType]  # proxy global is validated below
+        )
+
+        settings: Final = _GENERAL_SETTINGS_ADAPTER.validate_python(general_settings)
+
+        async def authorize(
+            authenticated: UserAPIKeyAuth, key: str, *, force_virtual_key_checks: bool = False
+        ) -> UserAPIKeyAuth:
+            request_auth: Final = authenticated.model_copy() if settings.get("access_group_rules") else authenticated
+            request_auth.budget_reservation = None
+            request_auth.agent_caller = agent_caller_from_headers(safe_get_request_headers(request), request_auth)
+            _seed_request_destinations(request_auth, request)
+
+            # A body that never parsed is authenticated (so the trace carries identity
+            # and this ``auth`` span) but not authorized: there is no model to check it
+            # against, and budget reservation would increment live spend counters that
+            # only the endpoint's post-call path releases; the endpoint never runs, since
+            # the parse failure is raised below.
+            authorized_auth: Final = (
+                await _authorize_authenticated_request(
+                    user_api_key_auth_obj=request_auth,
+                    request=request,
+                    request_data=request_data,
+                    route=route,
+                    api_key=key,
+                    force_virtual_key_checks=force_virtual_key_checks,
+                )
+                if body_parse_exception is None
+                else None
+            )
+            return authorized_auth or request_auth
+
         try:
             authenticated: Final = await user_api_key_auth_builder(
                 request=request,
@@ -3528,41 +3562,29 @@ async def user_api_key_auth(
                 custom_litellm_key_header=custom_litellm_key_header,
                 defer_team_checks=True,
             )
-        except Exception:
+            authorized: UserAPIKeyAuth = await authorize(authenticated, api_key)  # rebind-ok: keep-going swap
+        except Exception as refusal:
             # The body was read first, so a caller who sent both a malformed body and
             # a rejected key used to get the 400; the response is unchanged, and the
             # auth failure is still recorded on the trace by the handler that ran.
             if body_parse_exception is not None:
                 raise body_parse_exception
-            raise
-        from litellm.proxy.proxy_server import (
-            general_settings,  # pyright: ignore[reportUnknownVariableType]  # proxy global is validated below
-        )
-
-        settings: Final = _GENERAL_SETTINGS_ADAPTER.validate_python(general_settings)
-        request_auth: Final = authenticated.model_copy() if settings.get("access_group_rules") else authenticated
-        request_auth.budget_reservation = None
-        request_auth.agent_caller = agent_caller_from_headers(safe_get_request_headers(request), request_auth)
-        _seed_request_destinations(request_auth, request)
-
-        # A body that never parsed is authenticated (so the trace carries identity
-        # and this ``auth`` span) but not authorized: there is no model to check it
-        # against, and budget reservation would increment live spend counters that
-        # only the endpoint's post-call path releases; the endpoint never runs, since
-        # the parse failure is raised below.
-        authorized_auth: Final = (
-            await _authorize_authenticated_request(
-                user_api_key_auth_obj=request_auth,
-                request=request,
-                request_data=request_data,
+            # A key over its own budget may spend its linked prepaid key instead; re-raises otherwise.
+            authorized = await keep_going_on_credits(
+                refusal,
                 route=route,
-                api_key=api_key,
+                credentials=(
+                    custom_litellm_key_header,
+                    api_key,
+                    anthropic_api_key_header,
+                    google_ai_studio_api_key_header,
+                    azure_api_key_header,
+                ),
+                parent_otel_span=getattr(request.state, "parent_otel_span", None),
+                authorize=lambda extra: authorize(extra, str(extra.token), force_virtual_key_checks=True),
             )
-            if body_parse_exception is None
-            else None
-        )
 
-    user_api_key_auth_obj: Final = authorized_auth or request_auth
+    user_api_key_auth_obj: Final = authorized
 
     # Identity is now resolved. Seed it AFTER the auth span closes so the Baggage
     # persists on the request task (detaching the span's context token inside the

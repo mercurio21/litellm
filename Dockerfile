@@ -29,6 +29,8 @@ COPY litellm/proxy/auth/login_utils.py ${SP}/litellm/proxy/auth/login_utils.py
 COPY litellm/__init__.py ${SP}/litellm/__init__.py
 COPY litellm/proxy/_types.py ${SP}/litellm/proxy/_types.py
 COPY litellm/proxy/auth/auth_exception_handler.py ${SP}/litellm/proxy/auth/auth_exception_handler.py
+COPY litellm/proxy/auth/keep_going.py ${SP}/litellm/proxy/auth/keep_going.py
+COPY litellm/proxy/auth/user_api_key_auth.py ${SP}/litellm/proxy/auth/user_api_key_auth.py
 COPY litellm/proxy/common_request_processing.py ${SP}/litellm/proxy/common_request_processing.py
 COPY litellm/llms/openrouter/image_generation/__init__.py ${SP}/litellm/llms/openrouter/image_generation/__init__.py
 COPY litellm/llms/openrouter/image_generation/images_api_transformation.py ${SP}/litellm/llms/openrouter/image_generation/images_api_transformation.py
