@@ -977,6 +977,9 @@ class LiteLLMRoutes(enum.Enum):
         "/organization/daily/activity/aggregated/model_top_keys",
         "/organization/daily/activity/export",
         "/user/available_roles",  # read-only role metadata; any authenticated user may read
+        # a key reads its own prepaid "extra" key balance and toggles its own keep-going flag
+        "/billing/state",
+        "/billing/keep-going-on-credits",
         # Claude Code gateway: the signed-in CLI fetches its managed settings and posts its own telemetry
         "/claude_code_gateway/managed/settings",
         "/claude_code_gateway/v1/metrics",
