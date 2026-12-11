@@ -19,6 +19,7 @@ from litellm.proxy._types import (
     ProxyErrorTypes,
     ProxyException,
     UserAPIKeyAuth,
+    budget_exceeded_proxy_exception,
 )
 from litellm.proxy.auth.auth_utils import (  # noqa: F401  # legacy module exports
     _get_request_ip_address,  # pyright: ignore[reportPrivateUsage,reportUnusedImport]  # backwards-compatible package export
@@ -51,12 +52,7 @@ else:
 def _as_proxy_exception(e: Exception) -> ProxyException:
     """Convert an authentication failure into the ProxyException the client receives."""
     if isinstance(e, litellm.BudgetExceededError):
-        return ProxyException(
-            message=e.message,
-            type=ProxyErrorTypes.budget_exceeded,
-            param=None,
-            code=getattr(e, "status_code", status.HTTP_429_TOO_MANY_REQUESTS),
-        )
+        return budget_exceeded_proxy_exception(e)
     if isinstance(e, ModelAccessDeniedHTTPException):
         return ModelAccessDeniedProxyException(
             message=str(e.detail),

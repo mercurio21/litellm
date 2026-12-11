@@ -977,6 +977,9 @@ class LiteLLMRoutes(enum.Enum):
         "/organization/daily/activity/aggregated/model_top_keys",
         "/organization/daily/activity/export",
         "/user/available_roles",  # read-only role metadata; any authenticated user may read
+        # a key reads its own prepaid "extra" key balance and toggles its own keep-going flag
+        "/billing/state",
+        "/billing/keep-going-on-credits",
         # Claude Code gateway: the signed-in CLI fetches its managed settings and posts its own telemetry
         "/claude_code_gateway/managed/settings",
         "/claude_code_gateway/v1/metrics",
@@ -4171,6 +4174,65 @@ class ProxyException(Exception):
         if self.provider_specific_fields:
             error_dict["provider_specific_fields"] = self.provider_specific_fields
         return error_dict
+
+
+class CodedProxyException(ProxyException):
+    """A ProxyException whose body carries a symbolic ``error.code`` (``openai_code``) instead of the HTTP status,
+    plus an optional client-shown ``display_message``. The HTTP status still comes from ``code``."""
+
+    def __init__(
+        self,
+        message: str,
+        type: str,
+        param: str | None,
+        code: int | str | None,
+        openai_code: str,
+        display_message: str | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> None:
+        super().__init__(message=message, type=type, param=param, code=code, headers=headers, openai_code=openai_code)
+        self.display_message: Final = display_message
+
+    def to_dict(self) -> dict:
+        error_dict: Final = super().to_dict()
+        error_dict["code"] = str(self.openai_code)
+        if self.display_message:
+            error_dict["display_message"] = self.display_message
+        return error_dict
+
+
+def _budget_display_message(template: str, e: Exception) -> str:
+    """Fill {current_cost}/{max_budget} into the configured template; a broken template is shown as-is."""
+    try:
+        return template.format(
+            current_cost=getattr(e, "current_cost", None),
+            max_budget=getattr(e, "max_budget", None),
+        )
+    except (KeyError, IndexError, ValueError, AttributeError, TypeError):
+        return template
+
+
+def budget_exceeded_proxy_exception(e: Exception) -> ProxyException:
+    """The ProxyException a client receives for a ``litellm.BudgetExceededError``.
+
+    Upstream shape unless ``litellm.budget_exceeded_error_code`` is set; then the body's ``error.code`` is that
+    symbolic code and ``litellm.budget_exceeded_display_message`` (if set) is added as ``display_message``."""
+    import litellm
+
+    status_code: Final = getattr(e, "status_code", 429)
+    message: Final = str(getattr(e, "message", None) or e)
+    error_code: Final = litellm.budget_exceeded_error_code
+    if not error_code:
+        return ProxyException(message=message, type=ProxyErrorTypes.budget_exceeded, param=None, code=status_code)
+    template: Final = litellm.budget_exceeded_display_message
+    return CodedProxyException(
+        message=message,
+        type=ProxyErrorTypes.budget_exceeded,
+        param=None,
+        code=status_code,
+        openai_code=str(error_code),
+        display_message=_budget_display_message(template, e) if template else None,
+    )
 
 
 class ModelAccessDeniedProxyException(ProxyException):

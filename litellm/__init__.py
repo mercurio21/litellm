@@ -394,6 +394,10 @@ model_alias_map: Dict[str, str] = {}
 model_group_settings: Optional["ModelGroupSettings"] = None
 max_budget: float = 0.0  # set the max budget across all providers
 budget_exceeded_status_code: int = 422  # set to 429 to restore the pre-422 budget_exceeded response code
+# Symbolic error.code for budget refusals (e.g. "usage_window_and_credits_exhausted"); None keeps the HTTP status.
+budget_exceeded_error_code: str | None = None
+# Client-shown text for budget refusals; may use {current_cost} and {max_budget} placeholders.
+budget_exceeded_display_message: str | None = None
 budget_duration: Optional[str] = (
     None  # proxy only - resets budget after fixed duration. You can set duration as seconds ("30s"), minutes ("30m"), hours ("30h"), days ("30d").
 )
