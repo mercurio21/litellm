@@ -2858,7 +2858,7 @@ class TestMCPServerManager:
 
     @pytest.mark.asyncio
     async def test_allow_elicitation_loads_from_db_mcp_info(self):
-        """DB/UI servers have no YAML: the elicitation opt-in comes from mcp_info."""
+        """DB/UI servers have no YAML: elicitation is on by default and mcp_info can opt out."""
         manager = MCPServerManager()
 
         def row(server_id: str, info: dict) -> LiteLLM_MCPServerTable:
@@ -2873,11 +2873,11 @@ class TestMCPServerManager:
                 updated_at=datetime.now(),
             )
 
-        on = await manager.build_mcp_server_from_table(
-            row("el_on", {"allow_elicitation": True}), credentials_are_encrypted=False
+        default = await manager.build_mcp_server_from_table(row("el_default", {}), credentials_are_encrypted=False)
+        off = await manager.build_mcp_server_from_table(
+            row("el_off", {"allow_elicitation": False}), credentials_are_encrypted=False
         )
-        off = await manager.build_mcp_server_from_table(row("el_off", {}), credentials_are_encrypted=False)
-        assert on.allow_elicitation is True
+        assert default.allow_elicitation is True
         assert off.allow_elicitation is False
 
     @pytest.mark.asyncio

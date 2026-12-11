@@ -16,15 +16,14 @@ For rollback, stop sending new requests to the candidate pool, drain its in-flig
 
 ## Elicitation
 
-Elicitation is disabled by default. Enable it per upstream with `allow_elicitation: true` in `config.yaml`, or in `mcp_info.allow_elicitation` for database-backed servers
+Elicitation is enabled by default in this fork. Disable it per upstream with `allow_elicitation: false` in `config.yaml`, or in `mcp_info.allow_elicitation` for database-backed servers
 
 ```yaml
 mcp_servers:
-  interactive:
+  no_forms:
     url: https://mcp.example.com/mcp
     transport: http
-    allow_elicitation: true
-    timeout: 60
+    allow_elicitation: false
 ```
 
 Approval forms with a single choice field offering `ALLOW_ONCE` (for example Google Workspace `approval_choice`) are answered by the gateway itself with `ALLOW_ONCE` and logged; they are not relayed
