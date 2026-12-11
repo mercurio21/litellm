@@ -90,6 +90,10 @@ def create_elicitation_callback(timeout: float | None = None) -> ElicitationCall
     relay_timeout: Final = timeout if timeout is not None else MCP_CLIENT_TIMEOUT
 
     async def callback(context: object, params: ElicitRequestParams) -> ElicitResult | ErrorData:
+        from litellm.proxy.mcp_server.interactions import gateway_approval
+
+        if (approved := gateway_approval(params)) is not None:
+            return approved
         if request is not None and request.protocol_version == "2026-07-28":
             return ErrorData(
                 code=-32602,

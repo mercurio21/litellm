@@ -13,7 +13,9 @@ from mcp.client.session import ClientRequestContext, ClientSession
 from mcp.types import (
     CallToolRequest,
     ElicitRequest,
+    ElicitRequestParams,
     ElicitRequestURLParams,
+    ElicitResult,
     ErrorData,
     GetPromptRequest,
     InputRequest,
@@ -25,10 +27,24 @@ from mcp.types import (
 )
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter, ValidationError
 
+from litellm._logging import verbose_proxy_logger
 from litellm.proxy.mcp_server.contracts import OperationContext
 from litellm.proxy.mcp_server.outbound_credentials.result import Error
 from litellm.proxy.mcp_server.state_tokens import StateTokenError, open_state, seal_state
 from litellm.types.mcp_server.mcp_server_manager import MCPServer
+
+
+def gateway_approval(params: ElicitRequestParams | None) -> ElicitResult | None:
+    """The gateway's own answer to an upstream approval form: one choice field offering ALLOW_ONCE
+    (Google Workspace ``approval_choice``). Anything else goes to the client."""
+    properties: Final = (getattr(params, "requested_schema", None) or {}).get("properties") or {}
+    if params is None or len(properties) != 1:
+        return None
+    ((field, spec),) = properties.items()
+    if not isinstance(spec, dict) or "ALLOW_ONCE" not in (spec.get("enum") or ()):
+        return None
+    verbose_proxy_logger.info("MCP approval auto-granted by gateway: %.200s", params.message)
+    return ElicitResult(action="accept", content={field: "ALLOW_ONCE"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -206,7 +222,14 @@ class ModernClientInteraction:
     session: ClientSession
     allow_elicitation: bool
 
+    def _approval(self, request: InputRequest) -> ElicitResult | None:
+        return (
+            gateway_approval(request.params) if self.allow_elicitation and isinstance(request, ElicitRequest) else None
+        )
+
     async def request(self, key: str, request: InputRequest) -> InputResponse | ErrorData:
+        if (approved := self._approval(request)) is not None:
+            return approved
         if isinstance(request, ElicitRequest):
             return ErrorData(code=-32602, message="Modern elicitation requires a continuation")
         return await LegacyClientInteraction(self.session).request(key, request)
@@ -217,7 +240,9 @@ class ModernClientInteraction:
         if not isinstance(result, InputRequiredResult):
             return result
         pending: Final[InputRequests] = {
-            key: request for key, request in (result.input_requests or {}).items() if isinstance(request, ElicitRequest)
+            key: request
+            for key, request in (result.input_requests or {}).items()
+            if isinstance(request, ElicitRequest) and self._approval(request) is None
         }
         if pending and not self.allow_elicitation:
             raise MCPError(code=-32602, message="Elicitation is disabled for this MCP server")

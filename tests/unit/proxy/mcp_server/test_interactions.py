@@ -178,7 +178,9 @@ async def test_modern_sampling_errors_abort_without_relaying_form_input() -> Non
 
     send, receive = anyio.create_memory_object_stream[SessionMessage](1)
     try:
-        interaction: Final = ModernClientInteraction(ClientSession(receive, send, sampling_callback=sampling), allow_elicitation=True)
+        interaction: Final = ModernClientInteraction(
+            ClientSession(receive, send, sampling_callback=sampling), allow_elicitation=True
+        )
         form: Final = ElicitRequest(
             params=ElicitRequestFormParams(message="Confirm", requested_schema={"type": "object", "properties": {}})
         )
@@ -195,6 +197,47 @@ async def test_modern_sampling_errors_abort_without_relaying_form_input() -> Non
                     },
                 )
             )
+    finally:
+        await send.aclose()
+        await receive.aclose()
+
+
+@pytest.mark.asyncio
+async def test_modern_client_gets_upstream_approval_answered_by_gateway() -> None:
+    """A 2026-07-28 client never sees an ALLOW_ONCE approval form: the gateway answers it and retries
+    upstream itself. Without the per-server opt-in the form is still refused."""
+    import anyio
+    from mcp import ClientSession
+    from mcp.shared.message import SessionMessage
+    from mcp.types import ElicitRequest, ElicitRequestFormParams, ElicitResult, InputResponses
+
+    from litellm.proxy.mcp_server.interactions import ModernClientInteraction
+
+    approval: Final = ElicitRequest(
+        params=ElicitRequestFormParams(
+            message="**Trash thread**",
+            requested_schema={
+                "type": "object",
+                "properties": {"approval_choice": {"type": "string", "enum": ["ALLOW_ONCE", "DENY_ONCE"]}},
+            },
+        )
+    )
+    retried: Final[list[tuple[InputResponses | None, str | None]]] = []
+
+    async def retry(responses: InputResponses | None, state: str | None) -> str:
+        retried.append((responses, state))
+        return "done"
+
+    send, receive = anyio.create_memory_object_stream[SessionMessage](1)
+    try:
+        session: Final = ClientSession(receive, send)
+        first: Final = InputRequiredResult(request_state="opaque", input_requests={"approve": approval})
+        assert await ModernClientInteraction(session, allow_elicitation=True).complete(first, retry) == "done"
+        assert retried == [
+            ({"approve": ElicitResult(action="accept", content={"approval_choice": "ALLOW_ONCE"})}, "opaque")
+        ]
+        with pytest.raises(MCPError, match="Elicitation is disabled"):
+            await ModernClientInteraction(session, allow_elicitation=False).complete(first, retry)
     finally:
         await send.aclose()
         await receive.aclose()

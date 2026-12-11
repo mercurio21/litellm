@@ -3497,6 +3497,7 @@ class MCPServerManager:
             protocol_version=TypeAdapter(MCPUpstreamProtocol).validate_python(
                 _mcp_info.get("protocol_version", "auto")
             ),
+            allow_elicitation=bool(_mcp_info.get("allow_elicitation", False)),
             alias=getattr(mcp_server, "alias", None),
             server_name=getattr(mcp_server, "server_name", None),
             url=mcp_server.url,

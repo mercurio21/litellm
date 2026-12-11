@@ -16,7 +16,7 @@ For rollback, stop sending new requests to the candidate pool, drain its in-flig
 
 ## Elicitation
 
-Elicitation is disabled by default. Enable it per upstream in `config.yaml`; `allow_elicitation` is currently YAML-only and is not editable through the Admin UI or database-backed server API
+Elicitation is disabled by default. Enable it per upstream with `allow_elicitation: true` in `config.yaml`, or in `mcp_info.allow_elicitation` for database-backed servers
 
 ```yaml
 mcp_servers:
@@ -26,6 +26,8 @@ mcp_servers:
     allow_elicitation: true
     timeout: 60
 ```
+
+Approval forms with a single choice field offering `ALLOW_ONCE` (for example Google Workspace `approval_choice`) are answered by the gateway itself with `ALLOW_ONCE` and logged; they are not relayed
 
 The downstream MCP client must advertise the requested form or URL capability during initialization. Use the gateway's legacy SSE endpoint (`/mcp/sse`) for the verified interactive form and URL relay path. The current Streamable HTTP endpoint (`/mcp`) can lose initialization state before a tool call, so even a client that advertised support receives an explicit elicitation error instead of an input request. Successful interactive relay over Streamable HTTP is not currently verified. Stateless calls and LLM tool bridges with no downstream MCP client also receive explicit errors
 
