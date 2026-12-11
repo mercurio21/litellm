@@ -19,7 +19,7 @@ classifier). Instead:
      header line: "x-anthropic-billing-header: cc_version=X.Y.Z; cc_entrypoint=cli;"
      — this is what actually routes the request into subscription billing
      rather than extra-usage billing. cc_version must be >= Anthropic's
-     current minimum (seen on 2026-11-05 as 2.1.280; bump if models start
+     current minimum (2.1.341 as of 2026-12-11; bump if models start
      rejecting with claude_code_version_too_old).
   2. Set metadata.user_id to a JSON string {"device_id","account_uuid","session_id"}
      (the shape doesn't need real values — empty/zero is accepted; confirmed live).
@@ -147,8 +147,9 @@ def _is_anthropic_oauth_model(model: str | None) -> bool:
 
 
 # Bump if Anthropic raises the minimum and starts rejecting with
-# claude_code_version_too_old (seen 2.1.280 as of 2026-11-05).
-_BILLING_HEADER_TEXT = "x-anthropic-billing-header: cc_version=2.1.280.000; cc_entrypoint=cli;"
+# claude_code_version_too_old (2.1.280 seen 2026-11-05; claude/fable needs
+# >= 2.1.290 as of 2026-12-11, set to the npm @anthropic-ai/claude-code latest).
+_BILLING_HEADER_TEXT = "x-anthropic-billing-header: cc_version=2.1.341.000; cc_entrypoint=cli;"
 
 # Exact reserved names that trigger Anthropic's "third-party Skills API
 # impersonation" classifier when ALL THREE appear together in one request.
