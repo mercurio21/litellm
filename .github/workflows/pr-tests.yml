@@ -1,0 +1,60 @@
+name: PR tests
+
+# Pull requests only. main has just the image build (docker-build-push.yml).
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-tests-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      LITELLM_LOCAL_MODEL_COST_MAP: "True"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Install dependencies
+        run: |
+          uv sync --frozen --no-install-project --extra proxy --group proxy-dev
+          uv run --no-sync prisma generate --schema litellm/proxy/schema.prisma
+
+      # The Rust extension is taken from the same upstream image the fork image is built on
+      # (LITELLM_TAG in Dockerfile), so tests run against the native module production runs.
+      - name: Rust extension from the base image
+        run: |
+          tag=$(sed -n 's/^ARG LITELLM_TAG=//p' Dockerfile)
+          cid=$(docker create "ghcr.io/berriai/litellm:${tag}")
+          docker cp "$cid:/app/.venv/lib/python3.13/site-packages/litellm/rust_bridge/_native.abi3.so" litellm/rust_bridge/
+          docker rm "$cid"
+
+      - name: Ruff on changed files
+        run: |
+          files=$(git diff --name-only --diff-filter=ACMR "origin/${{ github.base_ref }}...HEAD" -- '*.py')
+          if [ -n "$files" ]; then
+            uv run --no-sync ruff check $files
+            uv run --no-sync ruff format --check $files
+          fi
+
+      - name: MCP unit tests
+        run: >
+          uv run --no-sync pytest tests/unit/proxy/mcp_server tests/unit/mcp_client
+          -q -n 4 -p no:cacheprovider --tb=short
