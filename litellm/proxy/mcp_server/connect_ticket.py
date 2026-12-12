@@ -1,7 +1,7 @@
 """Passwordless per-user OAuth connect for agents.
 
 An agent that holds a virtual key calls the ``mcp_connect`` tool; the gateway answers with a
-short-lived link to ``/{alias}/authorize`` carrying a sealed ticket naming the key's owner and the
+link (valid 24 hours) to ``/{alias}/authorize`` carrying a sealed ticket naming the key's owner and the
 server. The person opens the link, signs in at the upstream (Atlassian, Google, ...) and the
 gateway itself exchanges the code and stores the token under the ticket's owner. No gateway
 login is involved, and the ticket cannot be reused for another server or after it expires.
@@ -18,7 +18,12 @@ if TYPE_CHECKING:
 
 CONNECT_TOOL_NAME: Final = "mcp_connect"
 CONNECT_TICKET_PREFIX: Final = "llm_cticket_"
-CONNECT_TICKET_TTL_SECONDS: Final = 3600
+CONNECT_TICKET_TTL_SECONDS: Final = 24 * 3600
+
+
+def _ttl_label(seconds: int) -> str:
+    """'24 h' for whole hours, otherwise minutes: the link text tells the person how long it works."""
+    return f"{seconds // 3600} h" if seconds % 3600 == 0 else f"{seconds // 60} min"
 
 CONNECT_TOOL_DEFINITION: Final = {
     "name": CONNECT_TOOL_NAME,
@@ -180,10 +185,10 @@ async def handle_connect_tool(
     if match is None:
         return _reply(f"No connectable server named '{requested}' for this key.", True)
     ticket: Final = seal_connect_ticket(user_id, match.server_id)
-    minutes: Final = CONNECT_TICKET_TTL_SECONDS // 60
+    valid: Final = _ttl_label(CONNECT_TICKET_TTL_SECONDS)
     if not getattr(match, "needs_user_oauth_token", False):
         byok_link: Final = f"{base_url}/v1/mcp/oauth/authorize?{urlencode({'ticket': ticket, 'server_id': match.server_id})}"
-        return _reply(f"Open this link in a browser and enter the key (valid {minutes} min): {byok_link}")
+        return _reply(f"Open this link in a browser and enter the key (valid {valid}): {byok_link}")
     query: Final = urlencode(
         {
             "ticket": ticket,
@@ -193,4 +198,4 @@ async def handle_connect_tool(
         }
     )
     link: Final = f"{base_url}/{_server_label(match)}/authorize?{query}"
-    return _reply(f"Open this link in a browser and sign in (valid {minutes} min): {link}")
+    return _reply(f"Open this link in a browser and sign in (valid {valid}): {link}")
