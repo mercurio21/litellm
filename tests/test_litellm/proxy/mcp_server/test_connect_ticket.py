@@ -94,3 +94,14 @@ def test_byok_server_is_connectable_and_gets_a_form_link(monkeypatch):
     text = result.content[0].text
     assert "https://gw/v1/mcp/oauth/authorize?ticket=" in text and "server_id=srv-1" in text
     assert "redirect_uri" not in text
+
+
+def test_ticket_lives_24_hours():
+    t = ct.seal_connect_ticket("u1", "srv", now=lambda: 1000)
+    assert ct.open_connect_ticket(t, "srv", now=lambda: 1000 + 24 * 3600 - 1) == "u1"
+    assert ct.open_connect_ticket(t, "srv", now=lambda: 1000 + 24 * 3600 + 1) is None
+
+
+def test_ttl_label():
+    assert ct._ttl_label(24 * 3600) == "24 h"
+    assert ct._ttl_label(90 * 60) == "90 min"
