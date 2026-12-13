@@ -23373,6 +23373,10 @@ async def _stream_mcp_asgi_response(handle_fn, scope: dict, receive) -> "Streami
         raise HTTPException(status_code=504, detail="MCP handler did not respond in time")
 
     headers_dict: Final = {k.decode("latin-1"): v.decode("latin-1") for k, v in raw_headers}
+    content_type: Final = headers_dict.get("content-type", "")
+    if content_type and "charset" not in content_type.lower():
+        # MCP bodies are UTF-8; without a charset clients may decode an SSE stream as latin-1.
+        headers_dict["content-type"] = f"{content_type}; charset=utf-8"
 
     async def body_iter():
         try:

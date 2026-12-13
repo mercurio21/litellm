@@ -93,3 +93,22 @@ async def test_stream_mcp_asgi_response_propagates_pre_header_http_exception():
     assert exc_info.value.headers == {
         "WWW-Authenticate": "Bearer authorization_uri=https://example.test/auth"
     }
+
+
+@pytest.mark.asyncio
+async def test_stream_declares_utf8():
+    """Without a charset, clients (python-requests) decode an SSE body as latin-1 and break non-ASCII JSON."""
+
+    async def handle_fn(_scope: Scope, _receive: Receive, send: Send) -> None:
+        await send(
+            {"type": "http.response.start", "status": 200, "headers": [(b"content-type", b"text/event-stream")]}
+        )
+        await send({"type": "http.response.body", "body": "data: {\"t\": \"х\"}\n\n".encode(), "more_body": False})
+
+    async def receive() -> Message:
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    response: Final = await _stream_mcp_asgi_response(
+        handle_fn, {"type": "http", "method": "POST", "path": "/mcp", "headers": []}, receive
+    )
+    assert response.headers["content-type"] == "text/event-stream; charset=utf-8"

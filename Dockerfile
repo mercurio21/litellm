@@ -25,6 +25,7 @@ FROM ghcr.io/berriai/litellm:${LITELLM_TAG}
 USER root
 
 ARG SP=/app/.venv/lib/python3.13/site-packages
+COPY litellm/proxy/proxy_server.py ${SP}/litellm/proxy/proxy_server.py
 COPY litellm/proxy/auth/login_utils.py ${SP}/litellm/proxy/auth/login_utils.py
 COPY litellm/llms/openrouter/image_generation/__init__.py ${SP}/litellm/llms/openrouter/image_generation/__init__.py
 COPY litellm/llms/openrouter/image_generation/images_api_transformation.py ${SP}/litellm/llms/openrouter/image_generation/images_api_transformation.py
