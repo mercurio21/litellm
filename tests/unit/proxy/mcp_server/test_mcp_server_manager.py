@@ -17903,6 +17903,28 @@ async def test_proxy_tool_lookup_for_a_tool_call_asks_the_upstream_each_time(mon
 
 
 @pytest.mark.asyncio
+async def test_proxy_tool_lookup_takes_the_tool_name_and_lists_only_its_server(monkeypatch: pytest.MonkeyPatch) -> None:
+    """call_tool may name the tool itself; its prefix picks the server, so other servers are not listed."""
+    from litellm.proxy.mcp_server import operations
+
+    manager: Final = MCPServerManager(discovery_clock=_DiscoveryClock())
+    server: Final = _server_with_tools_list_ttl(300)
+    other: Final = server.model_copy(update={"server_id": "other-id", "name": "other", "alias": "other"})
+    manager.registry = {server.server_id: server, other.server_id: other}
+    manager.config_mcp_servers = dict(manager.registry)
+    monkeypatch.setattr(operations, "global_mcp_server_manager", manager)
+    monkeypatch.setattr("litellm.proxy.mcp_server.mcp_server_manager.global_mcp_server_manager", manager)
+    admin: Final = UserAPIKeyAuth(api_key="hashed-admin", user_role=LitellmUserRoles.PROXY_ADMIN)
+    upstream: Final = _DiscoveryUpstream()
+    with _mcp_upstream(upstream.respond):
+        found: Final = await operations.find_mcp_proxy_tool(
+            "discovery-example", admin, None, None, None, None, None, None
+        )
+    assert found is not None and found.name == "discovery-example"
+    assert sum(method == "tools/list" for method, _auth in upstream.requests) == 1
+
+
+@pytest.mark.asyncio
 async def test_paged_gateway_listing_asks_the_upstream_each_time_when_told_to_skip_the_tool_list_cache(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

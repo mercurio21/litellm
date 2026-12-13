@@ -1243,7 +1243,10 @@ async def find_mcp_proxy_tool(
     raw_headers: Mapping[str, str] | None,
 ) -> MCPTool | None:
     """Resolve an /mcp/proxy tool_id against the caller's catalog, returning as soon as the
-    server that owns it has listed instead of waiting for every allowed server."""
+    server that owns it has listed instead of waiting for every allowed server.
+
+    ``tool_id`` may also be the tool's own name (``telegram-resolve_username``): its prefix names
+    the server, so only that server is listed instead of every allowed one."""
     from litellm.proxy.mcp_server.catalog import get_filtered_server_tools
     from litellm.proxy.mcp_server.tool_search import mcp_proxy_tool_id
 
@@ -1285,9 +1288,16 @@ async def find_mcp_proxy_tool(
             prefetched_oauth_creds=prefetched_oauth_creds,
             use_tool_list_cache=False,
         )
-        return next((tool for tool in page.tools if mcp_proxy_tool_id(tool) == tool_id), None)
+        return next((tool for tool in page.tools if tool_id in (tool.name, mcp_proxy_tool_id(tool))), None)
 
-    lookups: Final = tuple(asyncio.create_task(_owned_tool(server)) for server in admission.admitted_servers)
+    named_owner: Final = tuple(
+        server
+        for server in admission.admitted_servers
+        if tool_id.startswith(f"{get_server_prefix(server)}{MCP_TOOL_PREFIX_SEPARATOR}")
+    )
+    lookups: Final = tuple(
+        asyncio.create_task(_owned_tool(server)) for server in (named_owner or admission.admitted_servers)
+    )
     for lookup in lookups:
         _proxy_tool_lookups.add(lookup)
         lookup.add_done_callback(_release_proxy_tool_lookup)
