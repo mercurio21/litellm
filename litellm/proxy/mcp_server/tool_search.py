@@ -458,7 +458,7 @@ _MCP_PROXY_SCHEMA_DEFINITION: Final[VirtualToolDefinition] = {
     "description": "Return the complete schema for an accessible MCP tool ID.",
     "inputSchema": {
         "type": "object",
-        "properties": {"tool_id": {"type": "string", "description": "Opaque ID from search_tools."}},
+        "properties": {"tool_id": {"type": "string", "description": "ID or name from search_tools."}},
         "required": _json_array("tool_id"),
     },
 }
@@ -469,7 +469,7 @@ _MCP_PROXY_CALL_DEFINITION: Final[VirtualToolDefinition] = {
     "inputSchema": {
         "type": "object",
         "properties": {
-            "tool_id": {"type": "string", "description": "Opaque ID from search_tools."},
+            "tool_id": {"type": "string", "description": "ID or name from search_tools."},
             "arguments": {"type": "object", "description": "Arguments validated against the selected tool schema."},
         },
         "required": _json_array("tool_id"),
@@ -716,7 +716,7 @@ async def handle_mcp_proxy_tool(
         for candidate in await signed_out_proxy_tools(
             [], user_api_key_auth=user_api_key_dict, mcp_servers=mcp_servers, client_ip=client_ip
         ):
-            if mcp_proxy_tool_id(candidate) != tool_id:
+            if tool_id not in (candidate.name, mcp_proxy_tool_id(candidate)):
                 continue
             if name == MCP_PROXY_SCHEMA_TOOL_NAME:
                 return _text_tool_result(json.dumps(_proxy_schema_result(candidate)), is_error=False)
