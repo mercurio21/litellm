@@ -741,7 +741,7 @@ async def handle_mcp_proxy_tool(
                 # link would send them to re-authorize something that works. Say what happened instead.
                 return _text_tool_result(
                     f"The {label} server is temporarily unavailable (it did not return its tool list). "
-                    "The account is still connected; retry in a minute. No sign-in is needed.",
+                    "The account is still connected; retry. No sign-in is needed.",
                     is_error=True,
                 )
             return await handle_connect_tool({"server": label}, user_api_key_dict, client_ip)
