@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from itertools import chain, islice
 from types import EllipsisType, MappingProxyType
-from typing import TYPE_CHECKING, Final, Protocol, SupportsIndex, SupportsInt, TypedDict, runtime_checkable
+from typing import TYPE_CHECKING, Any, Final, Protocol, SupportsIndex, SupportsInt, TypedDict, runtime_checkable
 
 import anyio
 from anyio import to_process
@@ -485,6 +485,17 @@ def get_mcp_proxy_tool_definitions() -> tuple[VirtualToolDefinition, ...]:
     return (_MCP_PROXY_SEARCH_DEFINITION, _MCP_PROXY_SCHEMA_DEFINITION, _MCP_PROXY_CALL_DEFINITION)
 
 
+async def _needs_sign_in(label: str, user_api_key_auth: Any, client_ip: str | None) -> bool:
+    """True when the key owner has no stored login for the server, by the router's own connection status.
+
+    A server that is not in either list needs no personal login, so a sign-in link cannot help there either.
+    """
+    from litellm.proxy.mcp_server.connect_ticket import connection_status
+
+    _, pending = await connection_status(user_api_key_auth, client_ip)
+    return str(label) in pending
+
+
 def _text_tool_result(text: str, is_error: bool) -> CallToolResult:
     from mcp.types import CallToolResult, TextContent
 
@@ -725,6 +736,14 @@ async def handle_mcp_proxy_tool(
 
             owner: Final = global_mcp_server_manager.get_mcp_server_by_id(server_id)
             label: Final = (owner.alias or owner.server_name or server_id) if owner is not None else server_id
+            if not await _needs_sign_in(label, user_api_key_dict, client_ip):
+                # The server listed nothing for a caller who IS signed in (upstream 5xx, timeout): a sign-in
+                # link would send them to re-authorize something that works. Say what happened instead.
+                return _text_tool_result(
+                    f"The {label} server is temporarily unavailable (it did not return its tool list). "
+                    "The account is still connected; retry. No sign-in is needed.",
+                    is_error=True,
+                )
             return await handle_connect_tool({"server": label}, user_api_key_dict, client_ip)
     if tool is None:
         return _text_tool_result("Unknown or unauthorized tool_id", is_error=True)
