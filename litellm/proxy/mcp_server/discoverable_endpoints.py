@@ -2442,7 +2442,7 @@ async def authorize_mcp_session(
 @public_catalog_operation
 async def authorize(
     request: Request,
-    redirect_uri: str,
+    redirect_uri: str | None = None,
     client_id: str | None = None,
     state: str = "",
     mcp_server_name: str | None = None,
@@ -2453,6 +2453,12 @@ async def authorize(
     resource: str | None = None,
     ticket: str | None = None,
 ):
+    if not redirect_uri:
+        if not ticket:
+            raise HTTPException(status_code=400, detail="redirect_uri is required")
+        # Connect links carry no client redirect: the gateway finishes the flow itself, and a
+        # visible gateway URL in a link that starts on a public site only misleads the user.
+        redirect_uri = f"{get_request_base_url(request)}/callback"
     # Redirect to real OAuth provider with PKCE support
     if mcp_server_name is None and client_id and is_gateway_dcr_client_id(client_id):
         if is_proxy_api_resource(request, resource):

@@ -219,13 +219,8 @@ async def handle_connect_tool(
     if not getattr(match, "needs_user_oauth_token", False):
         byok_link: Final = f"{base_url}/v1/mcp/oauth/authorize?{urlencode({'ticket': ticket, 'server_id': match.server_id})}"
         return _reply(f"Open this link in a browser and enter the key (valid {valid}): {byok_link}")
-    query: Final = urlencode(
-        {
-            "ticket": ticket,
-            "client_id": _server_label(match),
-            "redirect_uri": f"{base_url}/callback",
-            "state": "connect",
-        }
-    )
+    # No redirect_uri: the upstream returns to {public site or gateway}/callback, which /authorize
+    # derives itself; a gateway URL in a link that opens on the public site would only mislead.
+    query: Final = urlencode({"ticket": ticket, "client_id": _server_label(match), "state": "connect"})
     link: Final = f"{public_connect_base(match) or base_url}/{_server_label(match)}/authorize?{query}"
     return _reply(f"Open this link in a browser and sign in (valid {valid}): {link}")
