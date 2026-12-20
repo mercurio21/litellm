@@ -105,3 +105,55 @@ def test_ticket_lives_24_hours():
 def test_ttl_label():
     assert ct._ttl_label(24 * 3600) == "24 h"
     assert ct._ttl_label(90 * 60) == "90 min"
+
+def _oauth_server(info):
+    import types
+
+    return types.SimpleNamespace(server_id="srv-a", alias="avito", needs_user_oauth_token=True, is_byok=False, mcp_info=info)
+
+
+@pytest.mark.parametrize(
+    "info, expected",
+    [
+        (None, None),
+        ({}, None),
+        ({"public_connect_base": "https://agenthermes.ru/connect/"}, "https://agenthermes.ru/connect"),
+        ({"public_connect_base": "http://agenthermes.ru/connect"}, None),
+        ({"public_connect_base": "https://u:p@agenthermes.ru"}, None),
+        ({"public_connect_base": "https://agenthermes.ru/connect?x=1"}, None),
+        ({"public_connect_base": 42}, None),
+    ],
+)
+def test_public_connect_base_accepts_only_plain_https(info, expected):
+    assert ct.public_connect_base(_oauth_server(info)) == expected
+
+
+def test_upstream_callback_follows_public_base():
+    assert ct.upstream_callback_url(_oauth_server(None), "https://gw") == "https://gw/callback"
+    site = _oauth_server({"public_connect_base": "https://agenthermes.ru/connect"})
+    assert ct.upstream_callback_url(site, "https://gw") == "https://agenthermes.ru/connect/callback"
+
+
+def test_oauth_connect_link_starts_on_public_site(monkeypatch):
+    import asyncio
+    import sys
+    import types
+    from urllib.parse import parse_qs, urlparse
+
+    server = _oauth_server({"public_connect_base": "https://agenthermes.ru/connect"})
+    ops = types.ModuleType("litellm.proxy.mcp_server.operations")
+
+    async def _allowed(**_):
+        return [server]
+
+    ops._get_allowed_mcp_servers = _allowed
+    utils = types.ModuleType("litellm.proxy.mcp_server.oauth_utils")
+    utils.configured_proxy_base_url = lambda: "https://gw"
+    monkeypatch.setitem(sys.modules, "litellm.proxy.mcp_server.operations", ops)
+    monkeypatch.setitem(sys.modules, "litellm.proxy.mcp_server.oauth_utils", utils)
+
+    text = asyncio.run(ct.handle_connect_tool({"server": "avito"}, types.SimpleNamespace(user_id="u1"), None)).content[0].text
+    link = urlparse(text.rsplit(" ", 1)[-1])
+    assert (link.scheme, link.netloc, link.path) == ("https", "agenthermes.ru", "/connect/avito/authorize")
+    # The client redirect stays on the gateway: it is only validated and sealed, never followed for ticket flows.
+    assert parse_qs(link.query)["redirect_uri"] == ["https://gw/callback"]

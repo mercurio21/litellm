@@ -71,7 +71,7 @@ from litellm.proxy.mcp_server.bridge_token_flow import (  # noqa: F401  # legacy
     reload_active_user_by_id,
 )
 from litellm.proxy.mcp_server.catalog import public_catalog_operation
-from litellm.proxy.mcp_server.connect_ticket import open_connect_ticket
+from litellm.proxy.mcp_server.connect_ticket import open_connect_ticket, upstream_callback_url
 from litellm.proxy.mcp_server.faults import (
     CallerRejected,
     CredentialSource,
@@ -1248,7 +1248,7 @@ async def authorize_with_server(
 
     params: Final = {
         "client_id": resolved_server.client_id or cimd_client_id or client_id,
-        "redirect_uri": f"{request_base_url}/callback",
+        "redirect_uri": upstream_callback_url(resolved_server, request_base_url),
         "state": relay_state,
         "response_type": response_type or "code",
     }
@@ -1495,7 +1495,9 @@ async def exchange_token_with_server(
                 ),
             )
         proxy_base_url: Final = get_request_base_url(request)
-        resolved_redirect_uri: Final = redirect_uri if bridge_token_relay else f"{proxy_base_url}/callback"
+        resolved_redirect_uri: Final = (
+            redirect_uri if bridge_token_relay else upstream_callback_url(resolved_server, proxy_base_url)
+        )
         token_data = {
             "grant_type": "authorization_code",
             "code": bridge_identity.upstream_code if bridge_identity else authorization_code,
@@ -2794,7 +2796,7 @@ async def _complete_ticket_connect(
             data={
                 "grant_type": "authorization_code",
                 "code": code,
-                "redirect_uri": f"{get_request_base_url(request)}/callback",
+                "redirect_uri": upstream_callback_url(resolved, get_request_base_url(request)),
                 "code_verifier": verifier,
                 **token_request.body,
             },
