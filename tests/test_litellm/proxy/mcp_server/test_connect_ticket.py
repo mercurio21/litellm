@@ -155,5 +155,6 @@ def test_oauth_connect_link_starts_on_public_site(monkeypatch):
     text = asyncio.run(ct.handle_connect_tool({"server": "avito"}, types.SimpleNamespace(user_id="u1"), None)).content[0].text
     link = urlparse(text.rsplit(" ", 1)[-1])
     assert (link.scheme, link.netloc, link.path) == ("https", "agenthermes.ru", "/connect/avito/authorize")
-    # The client redirect stays on the gateway: it is only validated and sealed, never followed for ticket flows.
-    assert parse_qs(link.query)["redirect_uri"] == ["https://gw/callback"]
+    # No gateway URL in a link that opens on the public site; /authorize derives the redirect itself.
+    assert "redirect_uri" not in parse_qs(link.query)
+    assert "gw" not in text
