@@ -142,6 +142,36 @@ def _connectable(server: object) -> bool:
     return server is not None and (getattr(server, "needs_user_oauth_token", False) or getattr(server, "is_byok", False))
 
 
+PUBLIC_CONNECT_BASE_KEY: Final = "public_connect_base"
+
+
+def public_connect_base(server: object) -> str | None:
+    """The public site that fronts this server's sign-in (``mcp_info.public_connect_base``), or None.
+
+    Some users cannot reach the gateway's own origin, so a server may opt into a first-party site that
+    proxies ``/{alias}/authorize`` and ``/callback`` to the gateway. The connect link then starts on that
+    site and the upstream returns the browser to ``{base}/callback`` there. Only plain https origins
+    (optionally with a path) are honored; anything else falls back to the gateway origin.
+    """
+    from urllib.parse import urlparse
+
+    info: Final = getattr(server, "mcp_info", None)
+    raw: Final = info.get(PUBLIC_CONNECT_BASE_KEY) if isinstance(info, dict) else None
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    value: Final = raw.strip().rstrip("/")
+    parsed: Final = urlparse(value)
+    if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
+        return None
+    return value
+
+
+def upstream_callback_url(server: object, gateway_base_url: str) -> str:
+    """The redirect_uri sent upstream: the public site's callback when configured, else the gateway's."""
+    base: Final = public_connect_base(server)
+    return f"{base}/callback" if base else f"{gateway_base_url}/callback"
+
+
 def _server_label(server: object) -> str:
     return getattr(server, "alias", None) or getattr(server, "server_name", None) or getattr(server, "server_id", "")
 
@@ -197,5 +227,5 @@ async def handle_connect_tool(
             "state": "connect",
         }
     )
-    link: Final = f"{base_url}/{_server_label(match)}/authorize?{query}"
+    link: Final = f"{public_connect_base(match) or base_url}/{_server_label(match)}/authorize?{query}"
     return _reply(f"Open this link in a browser and sign in (valid {valid}): {link}")
