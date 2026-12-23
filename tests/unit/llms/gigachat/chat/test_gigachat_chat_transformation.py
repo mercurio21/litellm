@@ -486,6 +486,79 @@ class TestTransformMessages:
         ])
         assert result[0]["function_call"]["arguments"] == {"query": "test"}
 
+    def test_parallel_tool_calls_are_interleaved_with_their_results(self):
+        """GigaChat answers 422 to ``A[c1,c2] R1 R2``; each result must follow its own call."""
+        result = self.config._transform_messages([
+            {"role": "user", "content": "weather and rate?"},
+            {
+                "role": "assistant",
+                "content": "checking",
+                "tool_calls": [
+                    {"id": "c1", "type": "function", "function": {"name": "get_weather", "arguments": '{"city": "Moscow"}'}},
+                    {"id": "c2", "type": "function", "function": {"name": "get_rate", "arguments": '{"cur": "USD"}'}},
+                ],
+            },
+            {"role": "tool", "tool_call_id": "c1", "content": '{"temp": -7}'},
+            {"role": "tool", "tool_call_id": "c2", "content": '{"rub": 81.2}'},
+            {"role": "user", "content": "thanks"},
+        ])
+        assert [(m["role"], m.get("function_call", {}).get("name"), m.get("name")) for m in result] == [
+            ("user", None, None),
+            ("assistant", "get_weather", None),
+            ("function", None, "get_weather"),
+            ("assistant", "get_rate", None),
+            ("function", None, "get_rate"),
+            ("user", None, None),
+        ]
+        assert result[1]["content"] == "checking"
+        assert result[3]["content"] == ""
+        assert result[3]["function_call"]["arguments"] == {"cur": "USD"}
+        assert all("tool_calls" not in m and "tool_call_id" not in m for m in result)
+
+    def test_parallel_tool_results_matched_by_id_not_order(self):
+        result = self.config._transform_messages([
+            {
+                "role": "assistant",
+                "content": None,
+                "tool_calls": [
+                    {"id": "c1", "type": "function", "function": {"name": "a", "arguments": "{}"}},
+                    {"id": "c2", "type": "function", "function": {"name": "b", "arguments": "{}"}},
+                ],
+            },
+            {"role": "tool", "tool_call_id": "c2", "content": '{"r": "b"}'},
+            {"role": "tool", "tool_call_id": "c1", "content": '{"r": "a"}'},
+        ])
+        assert [(m.get("function_call", {}).get("name"), m.get("name"), m["content"]) for m in result] == [
+            ("b", None, ""),
+            (None, "b", '{"r": "b"}'),
+            ("a", None, ""),
+            (None, "a", '{"r": "a"}'),
+        ]
+
+    def test_parallel_tool_calls_without_results_are_kept(self):
+        result = self.config._transform_messages([
+            {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                    {"id": "c1", "type": "function", "function": {"name": "a", "arguments": "{}"}},
+                    {"id": "c2", "type": "function", "function": {"name": "b", "arguments": "{}"}},
+                ],
+            },
+        ])
+        assert [m["function_call"]["name"] for m in result] == ["a", "b"]
+
+    def test_single_tool_call_history_is_unchanged(self):
+        result = self.config._transform_messages([
+            {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "a", "arguments": "{}"}}],
+            },
+            {"role": "tool", "tool_call_id": "c1", "content": '{"ok": true}'},
+        ])
+        assert result[1] == {"role": "function", "content": '{"ok": true}'}
+
     def test_list_content_multimodal(self):
         content = [
             {"type": "text", "text": "describe this"},

@@ -31,6 +31,7 @@ COPY litellm/llms/openrouter/image_generation/__init__.py ${SP}/litellm/llms/ope
 COPY litellm/llms/openrouter/image_generation/images_api_transformation.py ${SP}/litellm/llms/openrouter/image_generation/images_api_transformation.py
 COPY litellm/llms/openrouter/image_edit/__init__.py ${SP}/litellm/llms/openrouter/image_edit/__init__.py
 COPY litellm/llms/openrouter/image_edit/images_api_transformation.py ${SP}/litellm/llms/openrouter/image_edit/images_api_transformation.py
+COPY litellm/llms/gigachat/chat/transformation.py ${SP}/litellm/llms/gigachat/chat/transformation.py
 COPY litellm/proxy/auth/litellm_license.py ${SP}/litellm/proxy/auth/litellm_license.py
 COPY litellm/proxy/management_endpoints/model_management_endpoints.py ${SP}/litellm/proxy/management_endpoints/model_management_endpoints.py
 COPY litellm/proxy/management_endpoints/mcp_management_endpoints.py ${SP}/litellm/proxy/management_endpoints/mcp_management_endpoints.py
@@ -66,7 +67,7 @@ COPY anthropic_oauth_identity.py /app/anthropic_oauth_identity.py
 COPY quota_tracker.py /app/quota_tracker.py
 
 # Fail the build if the overlay does not import against the base image.
-RUN python -c "import litellm.proxy.proxy_server, litellm.proxy.mcp_server.interactions, litellm.proxy.mcp_server.legacy_callbacks, quota_tracker, litellm.proxy.auth.litellm_license as l; assert l.LicenseCheck().is_premium() is True"
+RUN python -c "import litellm.proxy.proxy_server, litellm.llms.gigachat.chat.transformation, litellm.proxy.mcp_server.interactions, litellm.proxy.mcp_server.legacy_callbacks, quota_tracker, litellm.proxy.auth.litellm_license as l; assert l.LicenseCheck().is_premium() is True"
 
 USER 65532:0
 
