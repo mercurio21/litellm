@@ -80,6 +80,18 @@ def is_valid_json(value: str) -> bool:
         return True
 
 
+def _to_function_call(tool_call: Mapping[str, Any]) -> dict[str, object]:  # mutable-ok: request payload
+    """Map one OpenAI ``tool_calls`` entry to a GigaChat ``function_call`` (object arguments)."""
+    func: Final = tool_call.get("function", {})
+    args: object = func.get("arguments", "{}")
+    if isinstance(args, str):
+        try:
+            args = _JSON_VALUE.validate_python(json.loads(args))
+        except json.JSONDecodeError:
+            args = {}
+    return {"name": func.get("name", ""), "arguments": args}
+
+
 class GigaChatError(BaseLLMException):
     """GigaChat API error."""
 
@@ -395,8 +407,21 @@ class GigaChatConfig(BaseConfig):
         return request_data
 
     def _transform_messages(self, messages: Sequence[AllMessageValues]) -> Sequence[dict]:
-        """Transform OpenAI messages to GigaChat format."""
+        """Transform OpenAI messages to GigaChat format.
+
+        GigaChat accepts one ``function_call`` per assistant message and requires every
+        function result to follow its own call (``A1 R1 A2 R2``). An OpenAI assistant turn
+        with several ``tool_calls`` followed by several ``tool`` results (``A[1,2] R1 R2``)
+        is therefore split into one assistant message per call, each emitted right before
+        its result; otherwise GigaChat rejects the history with HTTP 422.
+        """
         transformed: Final[list[dict]] = []  # mutable-ok: accumulator for building transformed messages
+        # Split per-call assistant messages waiting for their tool result, keyed by tool_call_id.
+        pending_calls: Final[dict[str, dict]] = {}  # mutable-ok: insertion-ordered queue
+
+        def flush_pending_calls() -> None:
+            transformed.extend(pending_calls.values())
+            pending_calls.clear()
 
         for i, msg in enumerate(messages):
             message = dict(msg)
@@ -404,6 +429,8 @@ class GigaChatConfig(BaseConfig):
             message.pop("name", None)
 
             role = message.get("role", "user")
+            if role != "tool":
+                flush_pending_calls()
             if role == "developer":
                 message["role"] = "system"
             elif role == "system" and i > 0:
@@ -414,6 +441,12 @@ class GigaChatConfig(BaseConfig):
                 content = message.get("content", "")
                 if not isinstance(content, str) or not is_valid_json(content):
                     message["content"] = json.dumps(content, ensure_ascii=False)
+                tool_call_id = message.pop("tool_call_id", None)
+                call_key = tool_call_id if tool_call_id in pending_calls else next(iter(pending_calls), None)
+                if call_key is not None:
+                    call_message = pending_calls.pop(call_key)
+                    transformed.append(call_message)
+                    message["name"] = call_message["function_call"]["name"]
 
             if message.get("content") is None:
                 message["content"] = ""
@@ -424,24 +457,24 @@ class GigaChatConfig(BaseConfig):
                 if attachments:
                     message["attachments"] = attachments
 
-            tool_calls = message.get("tool_calls")
-            if tool_calls and isinstance(tool_calls, list) and len(tool_calls) > 0:
-                tool_call = tool_calls[0]
-                func = tool_call.get("function", {})
-                args = func.get("arguments", "{}")
-                if isinstance(args, str):
-                    try:
-                        args = _JSON_VALUE.validate_python(json.loads(args))
-                    except json.JSONDecodeError:
-                        args = {}
-                message["function_call"] = {
-                    "name": func.get("name", ""),
-                    "arguments": args,
-                }
-                message.pop("tool_calls", None)
+            tool_calls = message.pop("tool_calls", None)
+            if tool_calls and isinstance(tool_calls, list):
+                if len(tool_calls) == 1:
+                    message["function_call"] = _to_function_call(tool_calls[0])
+                else:
+                    for index, tool_call in enumerate(tool_calls):
+                        call_message = {
+                            **message,
+                            "content": message["content"] if index == 0 else "",
+                            "function_call": _to_function_call(tool_call),
+                        }
+                        call_id = tool_call.get("id") if isinstance(tool_call, Mapping) else None
+                        pending_calls[str(call_id) if call_id else f"_gigachat_call_{index}"] = call_message
+                    continue
 
             transformed.append(message)
 
+        flush_pending_calls()
         return transformed
 
     def transform_response(
