@@ -65,6 +65,17 @@ COPY config.yaml /app/config.yaml
 COPY anthropic_oauth_identity.py /app/anthropic_oauth_identity.py
 COPY quota_tracker.py /app/quota_tracker.py
 
+# Russian Ministry of Digital Development (Минцифры) root + sub CA: GigaChat
+# (api.giga.chat, ngw.devices.sberbank.ru) chains to them and they are absent from
+# standard trust stores. Appended to the system bundle (the base image's
+# SSL_CERT_FILE, read by LiteLLM's HTTP clients) and to certifi (clients that
+# ignore SSL_CERT_FILE), so no per-deployment ssl_verify is needed.
+COPY certs/russian_trusted_root_ca.crt certs/russian_trusted_sub_ca.crt /tmp/ru-ca/
+RUN for bundle in /etc/ssl/certs/ca-certificates.crt "$(python -c 'import certifi; print(certifi.where())')"; do \
+      cat /tmp/ru-ca/*.crt >> "$bundle"; \
+    done && rm -r /tmp/ru-ca \
+    && python -c "import ssl; c = ssl.create_default_context(cafile='/etc/ssl/certs/ca-certificates.crt'); assert any('Russian Trusted Root CA' in str(x['subject']) for x in c.get_ca_certs())"
+
 # Fail the build if the overlay does not import against the base image.
 RUN python -c "import litellm.proxy.proxy_server, litellm.proxy.mcp_server.interactions, litellm.proxy.mcp_server.legacy_callbacks, quota_tracker, litellm.proxy.auth.litellm_license as l; assert l.LicenseCheck().is_premium() is True"
 
