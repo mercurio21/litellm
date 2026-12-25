@@ -217,7 +217,11 @@ async def handle_connect_tool(
     ticket: Final = seal_connect_ticket(user_id, match.server_id)
     valid: Final = _ttl_label(CONNECT_TICKET_TTL_SECONDS)
     if not getattr(match, "needs_user_oauth_token", False):
-        byok_link: Final = f"{base_url}/v1/mcp/oauth/authorize?{urlencode({'ticket': ticket, 'server_id': match.server_id})}"
+        form: Final = urlencode({"ticket": ticket, "server_id": match.server_id})
+        site: Final = public_connect_base(match)
+        # The public site has a key page per alias and posts the form back here. The ticket rides in the
+        # fragment, so it never reaches that site's logs.
+        byok_link: Final = f"{site}/{_server_label(match)}/#{form}" if site else f"{base_url}/v1/mcp/oauth/authorize?{form}"
         return _reply(f"Open this link in a browser and enter the key (valid {valid}): {byok_link}")
     # No redirect_uri: the upstream returns to {public site or gateway}/callback, which /authorize
     # derives itself; a gateway URL in a link that opens on the public site would only mislead.
