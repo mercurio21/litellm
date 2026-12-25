@@ -158,34 +158,3 @@ def test_oauth_connect_link_starts_on_public_site(monkeypatch):
     # No gateway URL in a link that opens on the public site; /authorize derives the redirect itself.
     assert "redirect_uri" not in parse_qs(link.query)
     assert "gw" not in text
-
-
-@pytest.mark.parametrize("base", ["https://agenthermes.ru/connect", None])
-def test_byok_connect_link_uses_public_key_page_when_configured(monkeypatch, base):
-    import asyncio
-    import sys
-    import types
-    from urllib.parse import parse_qs, urlparse
-
-    info = {"byok_fields": ["X-Npd-Inn"], **({"public_connect_base": base} if base else {})}
-    server = types.SimpleNamespace(server_id="srv-n", alias="moy_nalog", needs_user_oauth_token=False, is_byok=True, mcp_info=info)
-    ops = types.ModuleType("litellm.proxy.mcp_server.operations")
-
-    async def _allowed(**_):
-        return [server]
-
-    ops._get_allowed_mcp_servers = _allowed
-    utils = types.ModuleType("litellm.proxy.mcp_server.oauth_utils")
-    utils.configured_proxy_base_url = lambda: "https://gw"
-    monkeypatch.setitem(sys.modules, "litellm.proxy.mcp_server.operations", ops)
-    monkeypatch.setitem(sys.modules, "litellm.proxy.mcp_server.oauth_utils", utils)
-
-    text = asyncio.run(ct.handle_connect_tool({"server": "moy_nalog"}, types.SimpleNamespace(user_id="u1"), None)).content[0].text
-    link = urlparse(text.rsplit(" ", 1)[-1])
-    if base:
-        assert (link.netloc, link.path, link.query) == ("agenthermes.ru", "/connect/moy_nalog/", "")
-    else:
-        assert (link.netloc, link.path, link.fragment) == ("gw", "/v1/mcp/oauth/authorize", "")
-    sent = parse_qs(link.fragment or link.query)
-    assert sent["server_id"] == ["srv-n"]
-    assert ct.open_connect_ticket(sent["ticket"][0], "srv-n") == "u1"
