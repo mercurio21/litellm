@@ -8,7 +8,7 @@
 # tree (e.g. another litellm/ source file) is NOT deployed until it is added here.
 # No patch logic lives here — all behaviour changes are commits in the tree.
 # To upgrade: rebase the fork on the new tag, bump LITELLM_TAG + digest below.
-ARG LITELLM_TAG=v1.112.1
+ARG LITELLM_TAG=v1.112.9
 # Same Node as litellm/ui/litellm-dashboard/.nvmrc (package.json requires >=24.14.1).
 ARG UI_BUILD_IMAGE=node:24.19-alpine
 
