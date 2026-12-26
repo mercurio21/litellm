@@ -6,7 +6,8 @@ from mcp.types import CallToolRequest, CallToolRequestParams, InputRequiredResul
 
 from litellm.proxy._types import UserAPIKeyAuth
 from litellm.proxy.mcp_server.contracts import OperationContext
-from litellm.proxy.mcp_server.interactions import bind_target, open_continuation, seal_continuation
+from litellm.proxy.mcp_server.interactions import bind_target, open_continuation, seal_continuation, target_digest
+from litellm.types.mcp import MCPTransport
 from litellm.types.mcp_server.mcp_server_manager import MCPServer
 
 
@@ -298,3 +299,14 @@ async def test_gateway_rejects_invalid_interaction_boundaries(
         dispatch.assert_awaited_once()
     else:
         dispatch.assert_not_awaited()
+
+
+def test_continuation_target_digest_binds_the_effective_auth_profile() -> None:
+    default_server: Final = MCPServer(
+        server_id="srv", name="srv", transport=MCPTransport.http, url="https://example.com/mcp"
+    )
+    profile_a: Final = default_server.model_copy(update={"auth_profile_id": "alpha"})
+    profile_b: Final = default_server.model_copy(update={"auth_profile_id": "beta"})
+
+    digests: Final = {target_digest(default_server), target_digest(profile_a), target_digest(profile_b)}
+    assert len(digests) == 3

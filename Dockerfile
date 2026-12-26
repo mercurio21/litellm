@@ -8,7 +8,7 @@
 # tree (e.g. another litellm/ source file) is NOT deployed until it is added here.
 # No patch logic lives here — all behaviour changes are commits in the tree.
 # To upgrade: rebase the fork on the new tag, bump LITELLM_TAG + digest below.
-ARG LITELLM_TAG=v1.112.9
+ARG LITELLM_TAG=v1.115.1
 # Same Node as litellm/ui/litellm-dashboard/.nvmrc (package.json requires >=24.14.1).
 ARG UI_BUILD_IMAGE=node:24.19-alpine
 
@@ -27,10 +27,6 @@ USER root
 ARG SP=/app/.venv/lib/python3.13/site-packages
 COPY litellm/proxy/proxy_server.py ${SP}/litellm/proxy/proxy_server.py
 COPY litellm/proxy/auth/login_utils.py ${SP}/litellm/proxy/auth/login_utils.py
-COPY litellm/llms/openrouter/image_generation/__init__.py ${SP}/litellm/llms/openrouter/image_generation/__init__.py
-COPY litellm/llms/openrouter/image_generation/images_api_transformation.py ${SP}/litellm/llms/openrouter/image_generation/images_api_transformation.py
-COPY litellm/llms/openrouter/image_edit/__init__.py ${SP}/litellm/llms/openrouter/image_edit/__init__.py
-COPY litellm/llms/openrouter/image_edit/images_api_transformation.py ${SP}/litellm/llms/openrouter/image_edit/images_api_transformation.py
 COPY litellm/llms/gigachat/chat/transformation.py ${SP}/litellm/llms/gigachat/chat/transformation.py
 COPY litellm/proxy/auth/litellm_license.py ${SP}/litellm/proxy/auth/litellm_license.py
 COPY litellm/proxy/management_endpoints/model_management_endpoints.py ${SP}/litellm/proxy/management_endpoints/model_management_endpoints.py
