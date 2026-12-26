@@ -18,15 +18,18 @@ import html as _html_module
 import json
 import time
 import uuid
+from collections.abc import Sequence
 from typing import Final, cast
 from urllib.parse import quote, urlencode, urlparse
 
 import jwt
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from typing_extensions import ReadOnly, TypedDict
 
 from litellm._logging import verbose_proxy_logger
 from litellm.proxy._types import UserAPIKeyAuth
+from litellm.proxy.auth.auth_utils import enforce_request_key_ip_allowlist
 from litellm.proxy.mcp_server.catalog import public_catalog_operation
 from litellm.proxy.mcp_server.db import store_user_credential
 from litellm.proxy.mcp_server.oauth_utils import (
@@ -38,11 +41,22 @@ from litellm.proxy.mcp_server.oauth_utils import (
 )
 from litellm.proxy.middleware.per_request_root_path_middleware import get_server_root_paths
 
+
+class _AuthCodeRecord(TypedDict):
+    api_key: ReadOnly[str]
+    server_id: ReadOnly[str]
+    code_challenge: ReadOnly[str]
+    redirect_uri: ReadOnly[str]
+    client_id: ReadOnly[str]
+    user_id: ReadOnly[str]
+    expires_at: ReadOnly[float]
+
+
 # ---------------------------------------------------------------------------
 # In-memory store for pending authorization codes.
 # Each entry: {code: {api_key, server_id, code_challenge, redirect_uri, user_id, expires_at}}
 # ---------------------------------------------------------------------------
-_byok_auth_codes: Final[dict[str, dict]] = {}
+_byok_auth_codes: Final[dict[str, _AuthCodeRecord]] = {}
 
 # Authorization codes expire after 5 minutes.
 _AUTH_CODE_TTL_SECONDS: Final = 300
@@ -139,7 +153,7 @@ def session_identity_from_cookie(request: Request) -> tuple[str | None, str | No
 _session_identity_from_cookie: Final = session_identity_from_cookie
 
 
-async def _session_key_is_live(session_key: str | None) -> bool:
+async def _session_key_is_live(session_key: str | None, request: Request) -> bool:
     """Whether the session key embedded in the UI cookie still resolves.
 
     The cookie JWT stays signature-valid until ``exp``; the DB-backed session
@@ -168,7 +182,7 @@ async def _session_key_is_live(session_key: str | None) -> bool:
     if prisma_client is None:
         return True
     try:
-        await get_key_object(
+        auth: Final = await get_key_object(
             hashed_token=hash_token(session_key),
             prisma_client=prisma_client,
             user_api_key_cache=user_api_key_cache,
@@ -176,10 +190,11 @@ async def _session_key_is_live(session_key: str | None) -> bool:
         )
     except Exception:
         return False
+    enforce_request_key_ip_allowlist(auth.allowed_ips, request)
     return True
 
 
-async def get_authenticated_browser_user_id(request: Request) -> str | None:
+async def live_browser_session_key(request: Request) -> tuple[str, UserAPIKeyAuth] | None:
     from datetime import datetime, timezone
 
     from pydantic import TypeAdapter, ValidationError
@@ -205,14 +220,28 @@ async def get_authenticated_browser_user_id(request: Request) -> str | None:
         )
     except Exception:
         return None
-    if auth is None or auth.user_id != user_id or auth.blocked or auth.expires is None:
+    if auth is None or auth.blocked or auth.expires is None:
         return None
     try:
         expiration: Final = TypeAdapter(datetime).validate_python(auth.expires)
     except ValidationError:
         return None
     expires: Final = expiration.replace(tzinfo=timezone.utc) if expiration.tzinfo is None else expiration
-    return user_id if expires > datetime.now(timezone.utc) else None
+    if expires <= datetime.now(timezone.utc):
+        return None
+    enforce_request_key_ip_allowlist(auth.allowed_ips, request)
+    return user_id, auth
+
+
+async def live_browser_session(request: Request) -> tuple[str, str | None] | None:
+    """``(cookie user_id, session key user_id)`` when the dashboard cookie's session key is still live, else None."""
+    session: Final = await live_browser_session_key(request)
+    return None if session is None else (session[0], session[1].user_id)
+
+
+async def get_authenticated_browser_user_id(request: Request) -> str | None:
+    session: Final = await live_browser_session(request)
+    return session[0] if session is not None and session[0] == session[1] else None
 
 
 async def _byok_session_auth(request: Request) -> UserAPIKeyAuth:
@@ -232,7 +261,7 @@ async def _byok_session_auth(request: Request) -> UserAPIKeyAuth:
     user_id, session_key = _session_identity_from_cookie(request)
     if not user_id:
         raise HTTPException(status_code=401, detail="login_required")
-    if not await _session_key_is_live(session_key):
+    if not await _session_key_is_live(session_key, request):
         raise HTTPException(status_code=401, detail="login_required")
     return UserAPIKeyAuth(api_key="byok_session_cookie", user_id=user_id)
 
@@ -246,7 +275,7 @@ def _build_authorize_html(
     code_challenge_method: str,
     state: str,
     server_id: str,
-    access_items: list,
+    access_items: Sequence[str],
     help_url: str,
     ticket: str = "",
     fields: tuple[str, ...] = (),
@@ -721,7 +750,7 @@ async def byok_authorize_get(
 
     # Resolve server metadata (name, description items, help URL).
     server_name = "MCP Server"
-    access_items: list = []
+    access_items: list[str] = []
     help_url = ""
     fields: tuple[str, ...] = ()
     if server_id:
