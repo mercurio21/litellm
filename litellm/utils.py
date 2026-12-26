@@ -11642,6 +11642,10 @@ class ProviderConfigManager:
             return MinimaxVideoConfig()
         elif LlmProviders.EDENAI == provider:
             return litellm.EdenAIVideoConfig()
+        elif LlmProviders.OPENROUTER == provider:
+            from litellm.llms.openrouter.videos.transformation import OpenRouterVideoConfig
+
+            return OpenRouterVideoConfig()
         elif LlmProviders.VOLCENGINE == provider:
             from litellm.llms.volcengine.videos.transformation import VolcEngineVideoConfig
 
