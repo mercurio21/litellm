@@ -12,6 +12,7 @@ Loaded as a callback (litellm_settings.callbacks). Routes, proxy admin or master
 """
 import json
 import re
+from collections import Counter
 
 from litellm._logging import verbose_proxy_logger
 from litellm.integrations.custom_logger import CustomLogger
@@ -36,6 +37,15 @@ _NEW_USERS = (
     "coalesce((select max(o2) from " + _MSGS + " y(e2,o2) where e2->>'role'='assistant' "
     "and coalesce(jsonb_typeof(e2->'tool_calls'),'null')<>'array' and coalesce(e2->>'content','')<>''),0))"
 )
+# tools called by a response; only the tool_call wrapper needs its arguments, they hold the real names
+_TOOLS = (
+    "(select json_agg(json_build_array(c->'function'->>'name', case when c->'function'->>'name'='tool_call' "
+    "then c->'function'->>'arguments' end) order by o)::text from jsonb_array_elements("
+    "case when jsonb_typeof({r}.response->'choices'->0->'message'->'tool_calls')='array' "
+    "then {r}.response->'choices'->0->'message'->'tool_calls' else '[]'::jsonb end) with ordinality x(c,o))"
+)
+_REVIEW = "Review the conversation above"
+_LAST_USER = "jsonb_path_query_array({r}.proxy_server_request, '$.messages[*] ? (@.role==\"user\")')->-1->>'content'"
 _SYSTEM = "(select string_agg(e->>'content',' ') from " + _MSGS + " x(e,o) where e->>'role'='system')"
 
 SQL_USERS = """select user_id, metadata::text as metadata, extract(epoch from created_at)::float8 as created
@@ -59,9 +69,10 @@ SQL_MESSAGES = f"""with r as (select request_id, "startTime" as t, {_FINAL.forma
   row_number() over (order by "startTime" desc) as rn
  from "LiteLLM_SpendLogs" l where session_id=$1 and model_group is distinct from 'compressor')
 select extract(epoch from r.t)::float8 as at, r.final, coalesce(s.team_id,'') as team, s.status,
- {_NEW_USERS.format(r='s')} as users,
+ case when r.final or r.rn=1 then {_NEW_USERS.format(r='s')} end as users,
+ case when not r.final and coalesce({_LAST_USER.format(r='s')},'') not like '{_REVIEW}%' then {_TOOLS.format(r='s')} end as tools,
  case when r.final then s.response->'choices'->0->'message'->>'content' end as answer
-from r join "LiteLLM_SpendLogs" s using (request_id) where r.final or r.rn=1 order by r.t"""
+from r join "LiteLLM_SpendLogs" s using (request_id) order by r.t"""
 
 
 # ---- text -----------------------------------------------------------------------------------
@@ -120,16 +131,37 @@ def clean_user(content) -> str:
 
 
 def _is_review(contents) -> bool:
-    return bool(contents) and text_of(contents[-1]).lstrip().startswith("Review the conversation above")
+    return bool(contents) and text_of(contents[-1]).lstrip().startswith(_REVIEW)
+
+
+def tool_names(raw) -> list:
+    """Names from [[name, arguments of tool_call or null], ...]; tool_call gives the tools it wraps."""
+    out = []
+    for name, args in json.loads(raw or "[]"):
+        inner = []
+        if args:
+            try:
+                parsed = json.loads(args)
+                calls = parsed.get("calls") or [parsed]
+                inner = [c["name"] for c in calls if isinstance(c, dict) and isinstance(c.get("name"), str)]
+            except (ValueError, AttributeError, TypeError):
+                pass
+        out += inner or [name or "?"]
+    return [re.sub(r"^connectors__(.+?)__", r"\1: ", n) for n in out]
+
+
+def tools_line(names) -> str:
+    return " · ".join(n if c == 1 else f"{n} ×{c}" for n, c in Counter(names).items())
 
 
 def build_messages(rows) -> list:
-    out, pending = [], []
+    out, pending, tools = [], [], []
     seen = set()
     for r in rows:
         contents = json.loads(r["users"] or "[]")
         if _is_review(contents):  # background skill review, the client never sees it
             continue
+        tools += tool_names(r["tools"])
         for c in contents:
             t = clean_user(c)
             repeated = text_of(c).lstrip().startswith("[CONTEXT COMPACTION") and t in seen
@@ -138,10 +170,10 @@ def build_messages(rows) -> list:
                 seen.add(t)
                 out.append({"role": "user", "text": t, "at": r["at"], "team": r["team"]})
         if r["final"]:
-            out.append({"role": "assistant", "text": r["answer"], "at": r["at"], "team": r["team"]})
-            pending = []
+            out.append({"role": "assistant", "text": r["answer"], "at": r["at"], "team": r["team"], "tools": tools_line(tools)})
+            pending, tools = [], []
     if out and out[-1]["role"] == "user":
-        out.append({"role": "none", "text": "В логах нет ответа на это сообщение", "at": out[-1]["at"], "team": out[-1]["team"]})
+        out.append({"role": "none", "text": "В логах нет ответа на это сообщение", "at": out[-1]["at"], "team": out[-1]["team"], "tools": tools_line(tools)})
     return out
 
 
@@ -292,7 +324,7 @@ input,select{width:100%;margin-top:8px}button{cursor:pointer}
 .mark{padding:8px 12px;font-size:12px;color:var(--mfg);background:var(--muted);text-align:center}
 #msgs{padding:16px}.m{max-width:760px;margin:0 0 12px;padding:9px 13px;border-radius:12px;background:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere}
 .m.user{background:var(--me);margin-left:auto;width:fit-content}.m.none{background:none;border:1px dashed var(--border);color:var(--mfg)}
-.m .sub{display:block;margin-top:4px}
+.m .sub{display:block;margin-top:4px}.m .tools{margin:0 0 4px}
 .m a{color:var(--guest)}.m code{font:12.5px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--code);border-radius:4px;padding:1px 4px}
 .m pre{margin:6px 0;padding:8px 10px;background:var(--code);border-radius:8px;overflow-x:auto;white-space:pre;overflow-wrap:normal}.m pre code{background:none;padding:0}
 .m blockquote{margin:6px 0;padding:2px 10px;border-left:3px solid var(--guest)}
@@ -378,7 +410,7 @@ function md(box,src){src=src.replace(/\r\n/g,'\n').replace(/\[\[audio_as_voice\]
  prose(box,src.slice(pos));return box}
 function openSession(s){session=s.id;view('chat');$('sname').textContent=s.title||'Переписка';note($('msgs'),'Загрузка…');
  get('messages',{session:s.id}).then(d=>{if(session!==s.id)return;if(!d.messages.length)return note($('msgs'),'В логах нет сообщений');
-  $('msgs').replaceChildren(...d.messages.map(m=>{const e=m.role==='assistant'?md(el('div','m assistant'),m.text):el('div','m '+m.role,m.text);if(m.role!=='none')e.append(el('span','sub',(m.role==='user'?'Клиент':'Агент')+' · '+t(m.at)));return e}));$('msgs').scrollTop=0}).catch(e=>{if(session===s.id)note($('msgs'),e.message)})}
+  $('msgs').replaceChildren(...d.messages.map(m=>{const e=m.role==='assistant'?md(el('div','m assistant'),m.text):el('div','m '+m.role,m.text);if(m.tools)e.prepend(el('span','sub tools','🔧 '+m.tools));if(m.role!=='none')e.append(el('span','sub',(m.role==='user'?'Клиент':'Агент')+' · '+t(m.at)));return e}));$('msgs').scrollTop=0}).catch(e=>{if(session===s.id)note($('msgs'),e.message)})}
 document.querySelectorAll('.back').forEach(b=>b.onclick=()=>view(b.dataset.to));
 $('q').oninput=drawPeople;$('f').onchange=drawPeople;$('reload').onclick=loadPeople;loadPeople();
 </script>"""
