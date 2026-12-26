@@ -23,6 +23,7 @@ litellm_settings:
   callbacks:
     - anthropic_oauth_identity.proxy_handler_instance
     - quota_tracker.proxy_handler_instance  # /quota + /ui/quota: provider subscription quotas per credential
+    - dialogs_page.proxy_handler_instance  # /ui/dialogs: client conversations from the spend logs
     - openrouter_video.proxy_handler_instance  # /v1/videos/models, public URLs for inline reference clips
 
 environment_variables:
