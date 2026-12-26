@@ -61,6 +61,7 @@ RUN touch /var/lib/litellm/ui/.litellm_ui_ready && chown 65532:0 /var/lib/litell
 COPY config.yaml /app/config.yaml
 COPY anthropic_oauth_identity.py /app/anthropic_oauth_identity.py
 COPY quota_tracker.py /app/quota_tracker.py
+COPY dialogs_page.py /app/dialogs_page.py
 COPY openrouter_video.py /app/openrouter_video.py
 
 # Russian Ministry of Digital Development (Минцифры) root + sub CA: GigaChat
@@ -75,7 +76,7 @@ RUN for bundle in /etc/ssl/certs/ca-certificates.crt "$(python -c 'import certif
     && python -c "import ssl; c = ssl.create_default_context(cafile='/etc/ssl/certs/ca-certificates.crt'); assert any('Russian Trusted Root CA' in str(x['subject']) for x in c.get_ca_certs())"
 
 # Fail the build if the overlay does not import against the base image.
-RUN python -c "import litellm.proxy.proxy_server, litellm.llms.gigachat.chat.transformation, litellm.llms.openrouter.text_to_speech.transformation, litellm.proxy.mcp_server.interactions, litellm.proxy.mcp_server.legacy_callbacks, quota_tracker, openrouter_video, litellm.proxy.auth.litellm_license as l; assert l.LicenseCheck().is_premium() is True"
+RUN python -c "import litellm.proxy.proxy_server, litellm.llms.gigachat.chat.transformation, litellm.llms.openrouter.text_to_speech.transformation, litellm.proxy.mcp_server.interactions, litellm.proxy.mcp_server.legacy_callbacks, quota_tracker, dialogs_page, openrouter_video, litellm.proxy.auth.litellm_license as l; assert l.LicenseCheck().is_premium() is True"
 
 USER 65532:0
 
