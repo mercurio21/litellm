@@ -14126,9 +14126,14 @@ async def audio_speech(
             upstream_content_type: Final = (
                 response.content_type if isinstance(response, HttpxBinaryResponseContent) else None
             )
-            media_type: Final = resolve_speech_media_type(
-                upstream_content_type=upstream_content_type,
-                response_format=requested_format if isinstance(requested_format, str) else None,
+            stated_media_type: Final = hidden_params.get("speech_media_type")
+            media_type: Final = (
+                stated_media_type
+                if isinstance(stated_media_type, str)
+                else resolve_speech_media_type(
+                    upstream_content_type=upstream_content_type,
+                    response_format=requested_format if isinstance(requested_format, str) else None,
+                )
             )
 
             return StreamingResponse(

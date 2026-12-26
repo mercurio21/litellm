@@ -50,6 +50,7 @@ _NOT_REQUEST_FIELDS: Final = frozenset(
     )
 )
 _PROVIDER_SET_HEADERS: Final = frozenset(("authorization", "content-type"))
+_NON_AUDIO_MEDIA_TYPES: Final = frozenset(("application/json", "text/event-stream"))
 
 
 def _extra_body_fields(extra_body: object) -> Mapping[str, object]:
@@ -182,7 +183,13 @@ class OpenRouterTextToSpeechConfig(BaseTextToSpeechConfig):
     ) -> "HttpxBinaryResponseContent":
         from litellm.types.llms.openai import HttpxBinaryResponseContent
 
-        return HttpxBinaryResponseContent(raw_response)
+        speech_response: Final = HttpxBinaryResponseContent(raw_response)
+        # Separated tracks, signed URLs and timestamps come as JSON or SSE. The proxy labels any
+        # non-audio type as audio, because other providers send audio bytes under a JSON type.
+        media_type: Final = raw_response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+        if media_type in _NON_AUDIO_MEDIA_TYPES:
+            speech_response.hidden_params["speech_media_type"] = media_type
+        return speech_response
 
     def get_error_class(
         self,
