@@ -33,6 +33,7 @@ COPY litellm/llms/openrouter/image_edit/__init__.py ${SP}/litellm/llms/openroute
 COPY litellm/llms/openrouter/image_edit/images_api_transformation.py ${SP}/litellm/llms/openrouter/image_edit/images_api_transformation.py
 COPY litellm/utils.py ${SP}/litellm/utils.py
 COPY litellm/llms/openrouter/videos/ ${SP}/litellm/llms/openrouter/videos/
+COPY litellm/proxy/video_endpoints/ ${SP}/litellm/proxy/video_endpoints/
 COPY litellm/llms/gigachat/chat/transformation.py ${SP}/litellm/llms/gigachat/chat/transformation.py
 COPY litellm/proxy/auth/litellm_license.py ${SP}/litellm/proxy/auth/litellm_license.py
 COPY litellm/proxy/management_endpoints/model_management_endpoints.py ${SP}/litellm/proxy/management_endpoints/model_management_endpoints.py

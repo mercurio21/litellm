@@ -1,8 +1,10 @@
 #### Video Endpoints #####
 
+from pathlib import Path
 from typing import Final
 
-from fastapi import APIRouter, Depends, File, Form, Request, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi.responses import FileResponse
 from pydantic import TypeAdapter
 from starlette.datastructures import UploadFile as StarletteUploadFile
 
@@ -20,6 +22,17 @@ from litellm.proxy.common_utils.openai_endpoint_utils import (
     get_custom_llm_provider_from_request_query,
 )
 from litellm.proxy.image_endpoints.endpoints import batch_to_bytesio
+from litellm.proxy.utils import get_available_models_for_user, get_proxy_base_url
+from litellm.proxy.video_endpoints.catalog import video_catalog
+from litellm.proxy.video_endpoints.reference_media import (
+    MEDIA_TYPES,
+    discard,
+    find_reference,
+    publish_inline_references,
+)
+from litellm.proxy.video_endpoints.reference_media import (
+    ROUTE as REFERENCE_MEDIA_ROUTE,
+)
 from litellm.proxy.video_endpoints.utils import (
     VideoRequestRoute,
     authorized_video_model,
@@ -99,7 +112,12 @@ async def video_generation(
 
     # Process request using ProxyBaseLLMRequestProcessing
     processor: Final = ProxyBaseLLMRequestProcessing(data=data)
+    published: tuple[Path, ...] = ()
     try:
+        if data.get("input_references"):
+            data["input_references"], published = await publish_inline_references(
+                data["input_references"], get_proxy_base_url()
+            )
         generated: Final[object] = await processor.base_process_llm_request(
             request=request,
             fastapi_response=fastapi_response,
@@ -119,6 +137,7 @@ async def video_generation(
             version=version,
         )
     except Exception as e:
+        discard(published)
         raise await processor.handle_llm_api_exception(
             e=e,
             user_api_key_dict=user_api_key_dict,
@@ -220,6 +239,46 @@ async def video_list(
         )
     else:
         return listed
+
+
+# Registered before /videos/{video_id}, which would take "models" for a video id.
+@router.get("/v1/videos/models", response_class=MeteorJSONResponse, tags=["videos"])
+@router.get("/videos/models", response_class=MeteorJSONResponse, tags=["videos"])
+async def video_models(user_api_key_dict: UserAPIKeyAuth = Depends(user_api_key_auth)):
+    """The OpenRouter video models this key may use, with their limits, in OpenRouter's catalog format."""
+    from litellm.proxy.proxy_server import (
+        general_settings,
+        llm_router,
+        prisma_client,
+        proxy_logging_obj,
+        user_api_key_cache,
+        user_model,
+    )
+
+    if llm_router is None:
+        return {"data": []}
+    names: Final = await get_available_models_for_user(
+        user_api_key_dict=user_api_key_dict,
+        llm_router=llm_router,
+        general_settings=general_settings,
+        user_model=user_model,
+        prisma_client=prisma_client,
+        proxy_logging_obj=proxy_logging_obj,
+        user_api_key_cache=user_api_key_cache,
+    )
+    try:
+        return {"data": await video_catalog(names, llm_router, user_api_key_dict.team_id)}
+    except Exception as e:
+        raise HTTPException(502, "The OpenRouter video catalog is unavailable") from e
+
+
+@router.api_route(f"{REFERENCE_MEDIA_ROUTE}/{{name}}", methods=["GET", "HEAD"], include_in_schema=False)
+async def video_reference_media(name: str):
+    """Public on purpose: the provider downloads the clip without a key. The name is a 256-bit random token."""
+    path: Final = find_reference(name)
+    if path is None:
+        raise HTTPException(404, "Not found")
+    return FileResponse(path, media_type=MEDIA_TYPES[path.suffix[1:]], headers={"Cache-Control": "private, no-store"})
 
 
 @router.get(
