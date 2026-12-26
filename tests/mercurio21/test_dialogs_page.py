@@ -39,8 +39,8 @@ def test_clean_user_media():
     assert dp.clean_user([{"type": "text", "text": "вот"}, {"type": "image_url", "image_url": {}}]) == "вот\n🖼 изображение"
 
 
-def _row(users, answer=None, at=1.0):
-    return {"users": json.dumps(users), "answer": answer, "final": answer is not None, "at": at, "team": "guest"}
+def _row(users, answer=None, at=1.0, tools=None):
+    return {"tools": json.dumps(tools) if tools else None, "users": json.dumps(users), "answer": answer, "final": answer is not None, "at": at, "team": "guest"}
 
 
 def test_messages_skip_reviews_and_flag_missing_answer():
@@ -48,6 +48,26 @@ def test_messages_skip_reviews_and_flag_missing_answer():
     out = dp.build_messages(rows)
     assert [(m["role"], m["text"]) for m in out[:4]] == [("user", "a"), ("assistant", "A"), ("user", "b"), ("user", "c")]
     assert out[-1]["role"] == "none"
+
+
+def test_tools_are_listed_on_the_answer_they_led_to():
+    wrapped = json.dumps({"calls": [{"name": "connectors__github__get_me"}, {"name": "session_search"}]})
+    rows = [
+        _row([], tools=[["terminal", None], ["tool_call", wrapped]]),
+        _row([], tools=[["terminal", None], ["tool_call", "{broken"]]),
+        _row(["a"], "A"),
+        _row(["b"], "B"),
+        _row(["c"], tools=[["web_search", None]]),
+    ]
+    out = [(m["role"], m.get("tools")) for m in dp.build_messages(rows)]
+    assert out == [
+        ("user", None),
+        ("assistant", "terminal ×2 · github: get_me · session_search · tool_call"),
+        ("user", None),
+        ("assistant", ""),
+        ("user", None),
+        ("none", "web_search"),
+    ]
 
 
 def test_same_text_in_two_turns_is_kept():
