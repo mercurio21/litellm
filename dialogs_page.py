@@ -275,8 +275,8 @@ def _authorized(request) -> bool:
 _PAGE = r"""<!doctype html><html lang=ru><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
 <title>Диалоги</title>
 <style>
-:root{--bg:#fff;--fg:#0b1220;--muted:#f3f4f6;--mfg:#4b5563;--border:#e5e7eb;--me:#dbeafe;--sel:#eef2ff;--lobby:#b45309;--guest:#1d4ed8;--paid:#15803d}
-@media(prefers-color-scheme:dark){:root{--bg:#262626;--fg:#f4f4f5;--muted:#363636;--mfg:#b4b4b8;--border:#484848;--me:#1e3a5f;--sel:#3b3b46;--lobby:#fbbf24;--guest:#93c5fd;--paid:#4ade80}}
+:root{--bg:#fff;--fg:#0b1220;--muted:#f3f4f6;--mfg:#4b5563;--border:#e5e7eb;--me:#dbeafe;--sel:#eef2ff;--code:#e5e7eb;--lobby:#b45309;--guest:#1d4ed8;--paid:#15803d}
+@media(prefers-color-scheme:dark){:root{--bg:#262626;--fg:#f4f4f5;--muted:#363636;--mfg:#b4b4b8;--border:#484848;--me:#1e3a5f;--sel:#3b3b46;--code:#1f1f1f;--lobby:#fbbf24;--guest:#93c5fd;--paid:#4ade80}}
 *{box-sizing:border-box}
 body{margin:0;height:100vh;height:100dvh;display:grid;grid-template-columns:270px 310px 1fr;background:var(--bg);color:var(--fg);font:14px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 .col{display:flex;flex-direction:column;min-width:0;min-height:0;border-right:1px solid var(--border)}
@@ -292,7 +292,12 @@ input,select{width:100%;margin-top:8px}button{cursor:pointer}
 .mark{padding:8px 12px;font-size:12px;color:var(--mfg);background:var(--muted);text-align:center}
 #msgs{padding:16px}.m{max-width:760px;margin:0 0 12px;padding:9px 13px;border-radius:12px;background:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere}
 .m.user{background:var(--me);margin-left:auto;width:fit-content}.m.none{background:none;border:1px dashed var(--border);color:var(--mfg)}
-.m .sub{display:block;margin-top:4px}.empty{padding:24px;color:var(--mfg);text-align:center}.back{display:none;flex-shrink:0;min-height:40px}
+.m .sub{display:block;margin-top:4px}
+.m a{color:var(--guest)}.m code{font:12.5px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--code);border-radius:4px;padding:1px 4px}
+.m pre{margin:6px 0;padding:8px 10px;background:var(--code);border-radius:8px;overflow-x:auto;white-space:pre;overflow-wrap:normal}.m pre code{background:none;padding:0}
+.m blockquote{margin:6px 0;padding:2px 10px;border-left:3px solid var(--guest)}
+.m .tbl{overflow-x:auto;margin:6px 0}.m table{border-collapse:collapse;font-size:13px}.m th,.m td{border:1px solid var(--border);padding:4px 8px;text-align:left;overflow-wrap:normal}
+.spoiler{background:var(--mfg);color:transparent;border-radius:4px;cursor:pointer}.spoiler *{color:transparent}.spoiler.open,.spoiler.open *{background:none;color:inherit}.empty{padding:24px;color:var(--mfg);text-align:center}.back{display:none;flex-shrink:0;min-height:40px}
 @media(max-width:900px){body{grid-template-columns:1fr}.col{display:none;border:0}body[data-v=people] #cp,body[data-v=sessions] #cs,body[data-v=chat] #cm{display:flex}.back{display:inline-block}}
 </style>
 <body data-v=people>
@@ -315,7 +320,7 @@ function drawPeople(){const q=$('q').value.trim().toLowerCase(),f=$('f').value;
  const xs=all.filter(p=>(!f||p.stage===(f==='stuck'?'lobby':f))&&(!q||[p.name,p.key,...p.ids].join(' ').toLowerCase().includes(q)));
  if(!xs.length)return note($('people'),'Никого не найдено');
  $('people').replaceChildren(...xs.map(p=>{const b=el('button','item'+(p.key===person?' on':''));b.type='button';
-  const l=el('div','line');l.append(el('span','sub',[...new Set([p.key,...p.ids])].join(' · ').replace(/-/g,'\u2011')),el('span','sub nowrap',t(p.last)));
+  const l=el('div','line');const ids=el('span','sub');[...new Set([p.key,...p.ids])].forEach((x,i)=>ids.append(i?' · ':'',el('span','nowrap',x)));l.append(ids,el('span','sub nowrap',t(p.last)));
   b.append(line(p.name||p.key,S[p.stage],p.stage),l);
   b.onclick=()=>{pick($('people'),b);openPerson(p)};return b}))}
 function loadPeople(){$('reload').disabled=true;note($('people'),'Загрузка…');
@@ -328,9 +333,52 @@ function more(p,offset,st){return get('sessions',{person:p.key,offset}).then(d=>
   b.onclick=()=>{pick(box,b);openSession(s)};box.append(b)}
  if(d.next!=null){const b=el('button','item sub','Показать более ранние');b.type='button';b.onclick=()=>{b.disabled=true;more(p,d.next,st).then(()=>b.remove())};box.append(b);if(!st.n)b.click()}
  else if(!st.n)note(box,'В логах нет переписки')}).catch(e=>{if(person===p.key)note($('sessions'),e.message)})}
+// Markdown of the agent's answers, by the rules of Hermes' telegram_markdown.py: "_" and list markers stay text
+const INLINE=new RegExp([
+ '(?<!`)(`{1,2})(?!`)([^`\\n]+)\\1(?!`)',
+ '\\[([^\\]]+)\\]\\(([^()]*(?:\\([^()]*\\)[^()]*)*)\\)',
+ '(https?:\\/\\/[^\\s<>*|~]+)',
+ '^#{1,6}[ \\t]+(.+)$',
+ '(?<![\\\\*])\\*\\*\\*(?=[^\\s*])([^\\n]+?)(?<=[^\\s*])\\*\\*\\*(?!\\*)',
+ '(?<!\\\\)\\*\\*(?=\\S)((?:(?!\\n\\n)[^])+?)(?<=\\S)\\*\\*(?!\\*)',
+ '(?<![\\\\*])\\*(?=[^\\s*])((?:\\*\\*[^\\n]+?\\*\\*|[^\\n*])+)(?<=\\S)\\*(?!\\*)',
+ '~~(.+?)~~','\\|\\|(.+?)\\|\\|','^MEDIA:[ \\t]*(\\S.*)$'].join('|'),'gm');
+function link(label,url){url=url.trim();
+ if(/^[a-z0-9-]+(\.[a-z0-9-]+)+([\/?#:]\S*)?$/i.test(url))url='https://'+url;
+ if(!/^(https?:\/\/|mailto:|tg:)\S+$/i.test(url))return inline(el('span'),label);
+ const a=inline(el('a'),label);a.href=url;a.target='_blank';a.rel='noopener noreferrer';return a}
+function inline(box,src){let pos=0;
+ for(const m of src.matchAll(INLINE)){let n,end=m.index+m[0].length;
+  if(m[2]!=null)n=el('code','',m[2]);
+  else if(m[3]!=null)n=link(m[3],m[4]);
+  else if(m[5]!=null){let u=m[5].replace(/[.,;:!?'"]+$/,'');if(u.endsWith(')')&&!u.includes('('))u=u.replace(/[).,;:!?'"]+$/,'');
+   n=el('a','',u);n.href=u;n.target='_blank';n.rel='noopener noreferrer';end=m.index+u.length}
+  else if(m[6]!=null)n=inline(el('b'),m[6].replace(/\*\*(.+?)\*\*/g,'$1'));
+  else if(m[7]!=null){n=el('b');n.append(inline(el('i'),m[7]))}
+  else if(m[8]!=null)n=inline(el('b'),m[8]);
+  else if(m[9]!=null)n=inline(el('i'),m[9]);
+  else if(m[10]!=null)n=inline(el('s'),m[10]);
+  else if(m[11]!=null){n=inline(el('span','spoiler'),m[11]);n.onclick=()=>n.classList.add('open')}
+  else n=el('span','','📎 '+m[12].trim().replace(/^[`"']|[`"']$/g,'').split('/').pop());
+  box.append(src.slice(pos,m.index),n);pos=end}
+ box.append(src.slice(pos));return box}
+const cells=l=>l.trim().replace(/^\||\|$/g,'').split(/(?<!\\)\|/).map(c=>c.trim().replace(/\\\|/g,'|'));
+function table(rows){const w=el('div','tbl'),tb=el('table');
+ rows.forEach((r,i)=>{if(i===1)return;const tr=el('tr');cells(r).forEach(c=>tr.append(inline(el(i?'td':'th'),c)));tb.append(tr)});w.append(tb);return w}
+function prose(box,src){const ls=src.split('\n');let text=[];
+ const flush=()=>{const x=text.join('\n').replace(/^\s*\n|\s+$/g,'');text=[];if(x)box.append(inline(el('div'),x))};
+ for(let i=0;i<ls.length;i++){
+  if(ls[i].includes('|')&&/^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$/.test(ls[i+1]||'')){flush();let j=i+2;while(j<ls.length&&ls[j].includes('|'))j++;box.append(table(ls.slice(i,j)));i=j-1}
+  else if(/^(\*\*)?>{1,3} /.test(ls[i])){flush();const q=[];while(i<ls.length&&/^(\*\*)?>{1,3}( |$)/.test(ls[i]))q.push(ls[i++].replace(/^(\*\*)?>{1,3} ?/,''));i--;box.append(inline(el('blockquote'),q.join('\n')))}
+  else text.push(ls[i])}
+ flush()}
+function md(box,src){src=src.replace(/\r\n/g,'\n').replace(/\[\[audio_as_voice\]\]\n?/g,'');let pos=0;
+ for(const m of src.matchAll(/^((?:(?!```)[^\n])*)```[^`\n]*\n([^]*?)^[ \t]*```[ \t]*$/gm)){
+  prose(box,src.slice(pos,m.index)+m[1]);const pre=el('pre');pre.append(el('code','',m[2].replace(/\n$/,'')));box.append(pre);pos=m.index+m[0].length}
+ prose(box,src.slice(pos));return box}
 function openSession(s){session=s.id;view('chat');$('sname').textContent=s.title||'Переписка';note($('msgs'),'Загрузка…');
  get('messages',{session:s.id}).then(d=>{if(session!==s.id)return;if(!d.messages.length)return note($('msgs'),'В логах нет сообщений');
-  $('msgs').replaceChildren(...d.messages.map(m=>{const e=el('div','m '+m.role,m.text);if(m.role!=='none')e.append(el('span','sub',(m.role==='user'?'Клиент':'Агент')+' · '+t(m.at)));return e}));$('msgs').scrollTop=0}).catch(e=>{if(session===s.id)note($('msgs'),e.message)})}
+  $('msgs').replaceChildren(...d.messages.map(m=>{const e=m.role==='assistant'?md(el('div','m assistant'),m.text):el('div','m '+m.role,m.text);if(m.role!=='none')e.append(el('span','sub',(m.role==='user'?'Клиент':'Агент')+' · '+t(m.at)));return e}));$('msgs').scrollTop=0}).catch(e=>{if(session===s.id)note($('msgs'),e.message)})}
 document.querySelectorAll('.back').forEach(b=>b.onclick=()=>view(b.dataset.to));
 $('q').oninput=drawPeople;$('f').onchange=drawPeople;$('reload').onclick=loadPeople;loadPeople();
 </script>"""
