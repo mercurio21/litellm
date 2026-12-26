@@ -16,9 +16,14 @@ litellm_settings:
   drop_params: true
   # Skills Hub: публичный индекс /.well-known/skills/index.json, чтобы агенты ставили скиллы через `hermes skills install`.
   public_skills_index: true
+  # OpenRouter video behind /v1/videos; deployments are openrouter_video/<OpenRouter model id>.
+  custom_provider_map:
+    - provider: openrouter_video
+      custom_handler: openrouter_video.video_config
   callbacks:
     - anthropic_oauth_identity.proxy_handler_instance
     - quota_tracker.proxy_handler_instance  # /quota + /ui/quota: provider subscription quotas per credential
+    - openrouter_video.proxy_handler_instance  # /v1/videos/models, public URLs for inline reference clips
 
 environment_variables:
   MAX_STRING_LENGTH_PROMPT_IN_DB: "10000000"

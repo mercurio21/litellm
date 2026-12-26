@@ -1,0 +1,110 @@
+import asyncio
+import base64
+import importlib.util
+import os
+import pathlib
+import time
+from types import SimpleNamespace
+
+import httpx
+import pytest
+from fastapi import HTTPException
+
+spec = importlib.util.spec_from_file_location(
+    "openrouter_video", pathlib.Path(__file__).parents[2] / "openrouter_video.py"
+)
+ov = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(ov)
+
+CLIP = "data:video/mp4;base64," + base64.b64encode(b"clip").decode()
+IMAGE = {"type": "image_url", "image_url": {"url": "data:image/png;base64,AAAA"}}
+LOG = SimpleNamespace(litellm_params={})
+
+
+def video(url):
+    return {"type": "video_url", "video_url": {"url": url}}
+
+
+@pytest.fixture(autouse=True)
+def tmp(tmp_path, monkeypatch):
+    monkeypatch.setattr(ov.tempfile, "gettempdir", lambda: str(tmp_path))
+
+
+def test_create_body_keeps_mixed_references_and_drops_unknown_fields():
+    params = ov.video_config.map_openai_params(
+        {"seconds": "5", "task": "edit", "input_references": [video("https://x/a.mp4"), IMAGE], "previous_job_id": "j"},
+        "alibaba/happywan",
+        True,
+    )
+    body, files, url = ov.video_config.transform_video_create_request(
+        "alibaba/happywan", "p", "https://or/videos", params, None, {}
+    )
+    assert body == {
+        "model": "alibaba/happywan",
+        "prompt": "p",
+        "duration": 5,
+        "task": "edit",
+        "input_references": [video("https://x/a.mp4"), IMAGE],
+    }
+    assert files == [] and url == "https://or/videos"
+
+
+@pytest.mark.parametrize(
+    "job, status, cost",
+    [
+        ({"status": "in_progress"}, "in_progress", 0.0),
+        ({"status": "completed", "usage": {"cost": 0.5}}, "completed", 0.5),
+        ({"status": "expired", "usage": {"cost": 0.5}}, "failed", 0.0),
+    ],
+)
+def test_only_a_completed_job_is_charged(job, status, cost):
+    response = httpx.Response(200, json={"id": "job", **job})
+    result = ov.video_config.transform_video_status_retrieve_response(response, LOG)
+    assert result.status == status and result.hidden_params["response_cost"] == cost
+    assert (result.error is not None) == (status == "failed")
+
+
+def test_unexpected_answer_is_a_502():
+    with pytest.raises(ov.OpenRouterException) as e:
+        ov.video_config.transform_video_status_retrieve_response(httpx.Response(200, json={"id": "job"}), LOG)
+    assert e.value.status_code == 502
+
+
+def test_inline_clip_becomes_a_public_url_and_the_rest_is_kept():
+    refs = asyncio.run(ov.publish_clips([video(CLIP), IMAGE, video("https://x/a.mp4")], "https://router.test/"))
+    assert refs[1:] == [IMAGE, video("https://x/a.mp4")]
+    url = refs[0]["video_url"]["url"]
+    assert url.startswith(f"https://router.test{ov.MEDIA_ROUTE}/")
+    served = asyncio.run(ov.reference_clip(url.rsplit("/", 1)[1]))
+    assert pathlib.Path(served.path).read_bytes() == b"clip" and served.media_type == "video/mp4"
+
+
+@pytest.mark.parametrize("url, base", [(CLIP, None), ("data:text/html;base64,AAAA", "b"), (CLIP + "@", "b")])
+def test_bad_inline_clip_is_refused(url, base):
+    with pytest.raises(HTTPException) as e:
+        asyncio.run(ov.publish_clips([video(url)], base))
+    assert e.value.status_code == 400
+
+
+def test_expired_and_foreign_names_are_not_served():
+    name = ov.store_clip(CLIP)
+    old = time.time() - ov.TTL - 1
+    os.utime(ov.media_dir() / name, (old, old))
+    for bad in (name, "../../etc/passwd"):
+        with pytest.raises(HTTPException) as e:
+            asyncio.run(ov.reference_clip(bad))
+        assert e.value.status_code == 404
+    ov.drop_expired()
+    assert not (ov.media_dir() / name).exists()
+
+
+def test_catalog_lists_only_the_given_video_models_under_router_names(monkeypatch):
+    async def catalog(_base):
+        return {"alibaba/happywan": {"id": "alibaba/happywan", "supported_tasks": ["edit"]}}
+
+    monkeypatch.setattr(ov, "openrouter_catalog", catalog)
+    models = {"video/wan": "openrouter_video/alibaba/happywan", "chat": "openrouter/openai/gpt-4o"}
+    router = SimpleNamespace(
+        get_model_list=lambda model_name, team_id: [{"litellm_params": {"model": models[model_name]}}]
+    )
+    assert asyncio.run(ov.catalog_for(list(models), router, None)) == [{"id": "video/wan", "supported_tasks": ["edit"]}]
