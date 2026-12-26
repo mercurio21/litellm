@@ -3068,8 +3068,11 @@ class ModelManagementAuthChecks:
         team_obj: LiteLLM_TeamTable | None = None,
         premium_user: bool = False,
     ) -> Literal[True]:
-        # mercurio21 patch: Team BYOK unlocked for self-hosted use — upstream
-        # gates this behind a premium_user/Enterprise-license check.
+        if premium_user is False:
+            raise HTTPException(
+                status_code=403,
+                detail={"error": CommonProxyErrors.not_premium_user.value},
+            )
         if user_api_key_dict.user_role and user_api_key_dict.user_role == LitellmUserRoles.PROXY_ADMIN:
             return True
         elif team_obj is None or not is_team_admin(user_api_key_dict=user_api_key_dict, team_obj=team_obj):

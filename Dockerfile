@@ -29,7 +29,6 @@ COPY litellm/proxy/proxy_server.py ${SP}/litellm/proxy/proxy_server.py
 COPY litellm/proxy/auth/login_utils.py ${SP}/litellm/proxy/auth/login_utils.py
 COPY litellm/llms/gigachat/chat/transformation.py ${SP}/litellm/llms/gigachat/chat/transformation.py
 COPY litellm/proxy/auth/litellm_license.py ${SP}/litellm/proxy/auth/litellm_license.py
-COPY litellm/proxy/management_endpoints/model_management_endpoints.py ${SP}/litellm/proxy/management_endpoints/model_management_endpoints.py
 COPY litellm/proxy/management_endpoints/mcp_management_endpoints.py ${SP}/litellm/proxy/management_endpoints/mcp_management_endpoints.py
 COPY litellm/models/mcp_server.py ${SP}/litellm/models/mcp_server.py
 COPY litellm/proxy/mcp_server/discoverable_endpoints.py ${SP}/litellm/proxy/mcp_server/discoverable_endpoints.py
