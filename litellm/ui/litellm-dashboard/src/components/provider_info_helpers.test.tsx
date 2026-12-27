@@ -211,6 +211,13 @@ describe("provider_info_helpers", () => {
       expect(fromEnumKey.logo).toContain("openai_small");
     });
 
+    it("should map the claude_code slug to the Claude Code name and the Anthropic logo", () => {
+      const { displayName, logo } = getProviderLogoAndName("claude_code");
+      expect(displayName).toBe("Claude Code");
+      expect(logo).toContain("anthropic");
+      expect(logo).toBe(getProviderLogoAndName("anthropic").logo);
+    });
+
     it("should handle provider values case-insensitively", () => {
       const result = getProviderLogoAndName("OPENAI");
       expect(result.displayName).toBe(Providers.OpenAI);
