@@ -68,7 +68,7 @@ cross join lateral (select {_SYSTEM.format(r='s')} as sys, {_NEW_USERS.format(r=
 SQL_MESSAGES = f"""with r as (select request_id, "startTime" as t, {_FINAL.format(r='l')} as final,
   row_number() over (order by "startTime" desc) as rn
  from "LiteLLM_SpendLogs" l where session_id=$1 and model_group is distinct from 'compressor')
-select extract(epoch from r.t)::float8 as at, r.final, coalesce(s.team_id,'') as team, s.status,
+select extract(epoch from r.t)::float8 as at, r.final, coalesce(s.team_id,'') as team, s.status, s.model,
  case when r.final or r.rn=1 then {_NEW_USERS.format(r='s')} end as users,
  case when not r.final and coalesce({_LAST_USER.format(r='s')},'') not like '{_REVIEW}%' then {_TOOLS.format(r='s')} end as tools,
  case when r.final then s.response->'choices'->0->'message'->>'content' end as answer
@@ -155,13 +155,15 @@ def tools_line(names) -> str:
 
 
 def build_messages(rows) -> list:
-    out, pending, tools = [], [], []
+    out, pending, tools, models = [], [], [], []
     seen = set()
     for r in rows:
         contents = json.loads(r["users"] or "[]")
         if _is_review(contents):  # background skill review, the client never sees it
             continue
         tools += tool_names(r["tools"])
+        if r["final"] or r["tools"]:  # not failed calls and not the steps of a background review
+            models.append((r["model"] or "?").split("/")[-1])
         for c in contents:
             t = clean_user(c)
             repeated = text_of(c).lstrip().startswith("[CONTEXT COMPACTION") and t in seen
@@ -170,8 +172,9 @@ def build_messages(rows) -> list:
                 seen.add(t)
                 out.append({"role": "user", "text": t, "at": r["at"], "team": r["team"]})
         if r["final"]:
-            out.append({"role": "assistant", "text": r["answer"], "at": r["at"], "team": r["team"], "tools": tools_line(tools)})
-            pending, tools = [], []
+            out.append({"role": "assistant", "text": r["answer"], "at": r["at"], "team": r["team"],
+                        "tools": tools_line(tools), "models": " · ".join(dict.fromkeys(models))})
+            pending, tools, models = [], [], []
     if out and out[-1]["role"] == "user":
         out.append({"role": "none", "text": "В логах нет ответа на это сообщение", "at": out[-1]["at"], "team": out[-1]["team"], "tools": tools_line(tools)})
     return out
@@ -410,7 +413,7 @@ function md(box,src){src=src.replace(/\r\n/g,'\n').replace(/\[\[audio_as_voice\]
  prose(box,src.slice(pos));return box}
 function openSession(s){session=s.id;view('chat');$('sname').textContent=s.title||'Переписка';note($('msgs'),'Загрузка…');
  get('messages',{session:s.id}).then(d=>{if(session!==s.id)return;if(!d.messages.length)return note($('msgs'),'В логах нет сообщений');
-  $('msgs').replaceChildren(...d.messages.map(m=>{const e=m.role==='assistant'?md(el('div','m assistant'),m.text):el('div','m '+m.role,m.text);if(m.tools)e.prepend(el('span','sub tools','🔧 '+m.tools));if(m.role!=='none')e.append(el('span','sub',(m.role==='user'?'Клиент':'Агент')+' · '+t(m.at)));return e}));$('msgs').scrollTop=0}).catch(e=>{if(session===s.id)note($('msgs'),e.message)})}
+  $('msgs').replaceChildren(...d.messages.map(m=>{const e=m.role==='assistant'?md(el('div','m assistant'),m.text):el('div','m '+m.role,m.text);if(m.tools)e.prepend(el('span','sub tools','🔧 '+m.tools));if(m.role!=='none')e.append(el('span','sub',(m.role==='user'?'Клиент':'Агент')+' · '+t(m.at)+(m.models?' · '+m.models:'')));return e}));$('msgs').scrollTop=0}).catch(e=>{if(session===s.id)note($('msgs'),e.message)})}
 document.querySelectorAll('.back').forEach(b=>b.onclick=()=>view(b.dataset.to));
 $('q').oninput=drawPeople;$('f').onchange=drawPeople;$('reload').onclick=loadPeople;loadPeople();
 </script>"""

@@ -39,8 +39,8 @@ def test_clean_user_media():
     assert dp.clean_user([{"type": "text", "text": "вот"}, {"type": "image_url", "image_url": {}}]) == "вот\n🖼 изображение"
 
 
-def _row(users, answer=None, at=1.0, tools=None):
-    return {"tools": json.dumps(tools) if tools else None, "users": json.dumps(users), "answer": answer, "final": answer is not None, "at": at, "team": "guest"}
+def _row(users, answer=None, at=1.0, tools=None, model="m"):
+    return {"model": model, "tools": json.dumps(tools) if tools else None, "users": json.dumps(users), "answer": answer, "final": answer is not None, "at": at, "team": "guest"}
 
 
 def test_messages_skip_reviews_and_flag_missing_answer():
@@ -68,6 +68,17 @@ def test_tools_are_listed_on_the_answer_they_led_to():
         ("user", None),
         ("none", "web_search"),
     ]
+
+
+def test_models_are_listed_on_the_answer_they_worked_on():
+    rows = [
+        _row([], tools=[["terminal", None]], model="openrouter/z-ai/glm-5.4"),
+        _row([], model="failed-call"),
+        _row(["a"], "A", model="claude-opus-5-6"),
+        _row(["b"], "B", model="claude-opus-5-6"),
+    ]
+    out = [m["models"] for m in dp.build_messages(rows) if m["role"] == "assistant"]
+    assert out == ["glm-5.4 · claude-opus-5-6", "claude-opus-5-6"]
 
 
 def test_same_text_in_two_turns_is_kept():
