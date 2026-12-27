@@ -35,7 +35,7 @@ def test_builtin_anthropic_is_untouched(model, provider):
 
 @pytest.mark.parametrize(
     "system, expected",
-    [(None, [LINE]), ("You are Hermes.", [LINE, PROMPT]), ([PROMPT], [LINE, PROMPT])],
+    [(None, [LINE]), ("You are Hermes.", [LINE, PROMPT]), ([PROMPT], [LINE, PROMPT]), ([LINE, PROMPT], [LINE, PROMPT])],
 )
 def test_billing_line_is_its_own_first_block(system, expected):
     chat = [USER] if system is None else [{"role": "system", "content": system}, USER]
