@@ -20,8 +20,11 @@ litellm_settings:
   custom_provider_map:
     - provider: openrouter_video
       custom_handler: openrouter_video.video_config
+    # Claude on a Pro/Max subscription token; deployments are claude_code/<model> with model_info.base_model.
+    - provider: claude_code
+      custom_handler: claude_code.provider
   callbacks:
-    - anthropic_oauth_identity.proxy_handler_instance
+    - claude_code.proxy_handler_instance
     - quota_tracker.proxy_handler_instance  # /quota + /ui/quota: provider subscription quotas per credential
     - dialogs_page.proxy_handler_instance  # /ui/dialogs: client conversations from the spend logs
     - openrouter_video.proxy_handler_instance  # /v1/videos/models, public URLs for inline reference clips
