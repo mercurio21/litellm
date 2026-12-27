@@ -161,7 +161,55 @@ _RESERVED_TOOL_RENAME = {
 _RESERVED_TOOL_RENAME_BACK = {v: k for k, v in _RESERVED_TOOL_RENAME.items()}
 
 
+# Console API keys; subscription tokens start with "sk-ant-oat".
+_API_KEY_PREFIX = "sk-ant-api"
+
+
+def _uses_console_api_key(kwargs: dict) -> bool:
+    """True when the chosen deployment authenticates with a Console API key. The hook
+    runs before LiteLLM loads the named credential, so look it up by name."""
+    key = kwargs.get("api_key")
+    if not key and kwargs.get("litellm_credential_name"):
+        from litellm.litellm_core_utils.credential_accessor import CredentialAccessor
+
+        credential = CredentialAccessor.find_credential(kwargs["litellm_credential_name"])
+        key = (credential.credential_values or {}).get("api_key") if credential else None
+    return isinstance(key, str) and key.startswith(_API_KEY_PREFIX)
+
+
+def _without_billing_block(content):
+    if not isinstance(content, list):
+        return content
+    return [b for b in content if not (isinstance(b, dict) and b.get("text") == _BILLING_HEADER_TEXT)]
+
+
 class AnthropicOAuthIdentityHandler(CustomLogger):
+    async def async_pre_call_deployment_hook(self, kwargs: dict, call_type):
+        """Drop the billing line for deployments on a Console API key: with it Anthropic
+        answers 400 "credit balance is too low" although the plan's API credits are there.
+        async_pre_call_hook cannot decide this, it runs before a deployment is chosen.
+        Returns copies: a fallback to another deployment reuses the original request."""
+        if not _uses_console_api_key(kwargs):
+            return None
+        changed = dict(kwargs)
+        if isinstance(kwargs.get("system"), list):
+            system = _without_billing_block(kwargs["system"])
+            if system:
+                changed["system"] = system
+            else:
+                changed.pop("system")
+        if isinstance(kwargs.get("messages"), list):
+            messages = []
+            for m in kwargs["messages"]:
+                if isinstance(m, dict) and m.get("role") == "system":
+                    content = _without_billing_block(m.get("content"))
+                    if content == []:
+                        continue
+                    m = {**m, "content": content}
+                messages.append(m)
+            changed["messages"] = messages
+        return changed
+
     async def async_pre_call_hook(self, user_api_key_dict, cache, data: dict, call_type):
         if not _is_anthropic_oauth_model(data.get("model")):
             return data
