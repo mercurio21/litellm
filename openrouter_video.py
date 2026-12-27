@@ -25,6 +25,7 @@ from fastapi import Depends, HTTPException
 from fastapi.responses import FileResponse
 
 from litellm._logging import verbose_proxy_logger
+from litellm.cost.shared.pricing_bridge import adjusted_cost
 from litellm.exceptions import UnsupportedParamsError
 from litellm.integrations.custom_logger import CustomLogger
 from litellm.litellm_core_utils.url_utils import join_api_base
@@ -49,7 +50,10 @@ STATUS = {
 
 
 class OpenRouterVideoConfig(OpenAIVideoConfig):
-    """The job is billed on completion, so create costs 0 and the completed status carries OpenRouter's price."""
+    """The job is billed on completion, so create costs 0 and the completed status carries OpenRouter's price.
+
+    LiteLLM records `response_cost` as is, so `cost_margin_config` is applied here; usage keeps OpenRouter's own price.
+    """
 
     def get_supported_openai_params(self, model):
         return ["model", "prompt", "input_reference", "seconds", "extra_headers", *sorted(FIELDS)]
@@ -109,7 +113,7 @@ class OpenRouterVideoConfig(OpenAIVideoConfig):
             error=error if status == "failed" else None,
             usage={"provider_reported_cost_usd": cost},
         )
-        video.hidden_params = {"response_cost": cost}
+        video.hidden_params = {"response_cost": adjusted_cost(cost, PROVIDER, model).cost}
         return video
 
     def _unsupported(self, *args, **kwargs):

@@ -7,6 +7,7 @@ import time
 from types import SimpleNamespace
 
 import httpx
+import litellm
 import pytest
 from fastapi import HTTPException
 
@@ -62,6 +63,14 @@ def test_only_a_completed_job_is_charged(job, status, cost):
     result = ov.video_config.transform_video_status_retrieve_response(response, LOG)
     assert result.status == status and result.hidden_params["response_cost"] == cost
     assert (result.error is not None) == (status == "failed")
+
+
+def test_margin_is_charged_and_the_provider_price_is_kept(monkeypatch):
+    monkeypatch.setattr(litellm, "cost_margin_config", {"openrouter_video": 1.0})
+    response = httpx.Response(200, json={"id": "job", "status": "completed", "usage": {"cost": 0.5}})
+    result = ov.video_config.transform_video_status_retrieve_response(response, LOG)
+    assert result.hidden_params["response_cost"] == 1.0
+    assert result.usage["provider_reported_cost_usd"] == 0.5
 
 
 def test_unexpected_answer_is_a_502():
