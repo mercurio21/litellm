@@ -3,8 +3,7 @@
 Anthropic bills a subscription token to the plan only when the request looks like Claude Code. This module
 makes that change for `claude_code` deployments and hands the request to LiteLLM's own Anthropic client.
 Deployments of the built-in `anthropic` provider (Console API keys) are not touched here: with the billing line
-Anthropic answers them 400 "credit balance is too low". While anthropic_oauth_identity is still loaded it adds
-the line by model alias, so a request may arrive here with it already in place.
+Anthropic answers them 400 "credit balance is too low".
 
 What changes in the request:
 - a first system block with the billing line, kept apart from the caller's prompt: glued into one block,
@@ -59,8 +58,7 @@ def _system(content) -> list:
     line = {"type": "text", "text": BILLING_LINE}
     if not content:
         return [line]
-    blocks = content if isinstance(content, list) else [{"type": "text", "text": content}]
-    return blocks if blocks[0] == line else [line, *blocks]
+    return [line, *(content if isinstance(content, list) else [{"type": "text", "text": content}])]
 
 
 def is_claude_code(kwargs) -> bool:
