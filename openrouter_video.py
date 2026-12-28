@@ -221,6 +221,31 @@ SKU_RESOLUTION = re.compile(r"_(\d+p|[124]k)(?:_hdr)?$")
 SKU_IMAGES = {"reference_input_images", "reference_images", "cents_per_image_input"}
 
 
+DEFAULT_SECONDS, DEFAULT_HEIGHT = 5, 720
+
+
+def _height(resolution: str) -> int:
+    value = resolution.lower()
+    return {"1k": 1080, "2k": 1440, "4k": 2160}.get(value) or int(value.removesuffix("p"))
+
+
+def default_fields(entry: dict, request: dict) -> dict:
+    """A short 720p video for what the request leaves open: held at its most expensive, it would need a large balance.
+
+    An `edit` follows its source, so it is left as it is.
+    """
+    request = {**request, **{k: v for k, v in (request.get("extra_body") or {}).items() if v is not None}}
+    fields = {}
+    if request.get("task") == "edit":
+        return fields
+    durations, resolutions = entry.get("supported_durations"), entry.get("supported_resolutions")
+    if durations and not (request.get("duration") or request.get("seconds")):
+        fields["duration"] = min(durations, key=lambda d: abs(d - DEFAULT_SECONDS))
+    if resolutions and not (request.get("resolution") or request.get("size")):
+        fields["resolution"] = min(resolutions, key=lambda r: abs(_height(r) - DEFAULT_HEIGHT))
+    return fields
+
+
 class UnpricedVideo(ValueError):
     """The catalog does not bound what this job can cost."""
 
@@ -259,6 +284,8 @@ def max_job_cost(entry: dict, request: dict) -> float:
         elif sku in SKU_IMAGES:
             image.append(price)
         elif resolution and size and size.group(1) != resolution:
+            continue
+        elif "reference" in sku and not (images or clips):
             continue
         elif "input_video_seconds" in sku or "video_input_seconds" in sku:
             clip_input.append(price)
@@ -313,7 +340,10 @@ def _spawn(coroutine) -> None:
 
 
 async def job_price_limit(data: dict, router, team_id) -> float | None:
-    """The most the job can cost the caller, our margin included. None: not an OpenRouter video model."""
+    """The most the job can cost the caller, our margin included. None: not an OpenRouter video model.
+
+    Fills the length and resolution `data` leaves open, so the job that runs is the one that was priced.
+    """
     name = data.get("model")
     deployments = router.get_model_list(model_name=name, team_id=team_id) or []
     if not deployments and (by_id := router.get_deployment(model_id=name)):
@@ -326,6 +356,7 @@ async def job_price_limit(data: dict, router, team_id) -> float | None:
             entry = (await openrouter_catalog(OpenRouterModelInfo.get_api_base(params.get("api_base")))).get(model)
             if entry is None:
                 raise UnpricedVideo("the model is not in the OpenRouter catalog")
+            data.update(default_fields(entry, data))
             costs.append(adjusted_cost(max_job_cost(entry, data), PROVIDER, name).cost)
     return max(costs, default=None)
 
