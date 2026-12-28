@@ -1,4 +1,4 @@
-type StoredCostMargin = number | { percentage?: number; fixed_amount?: number } | null | undefined;
+export type StoredCostMargin = number | { percentage?: number; fixed_amount?: number } | null | undefined;
 
 export const MAX_COST_MARGIN_PERCENT = 1000;
 
