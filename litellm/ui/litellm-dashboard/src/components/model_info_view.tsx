@@ -10,6 +10,7 @@ import { Card } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SimpleTooltip } from "@/components/ui/tooltip";
 import { UserReference } from "@/components/shared/UserReference";
+import { applyCostMargin } from "../utils/costMargin";
 import { applyPtuModelInfo } from "../utils/ptuModelInfo";
 import { usePtuCostAttributionEnabled } from "@/app/(dashboard)/hooks/uiSettings/usePtuCostAttributionEnabled";
 import { ArrowLeft, CheckIcon, CopyIcon, Info } from "lucide-react";
@@ -357,6 +358,7 @@ export default function ModelInfoView({
           };
         }
         if (values.team_id) updatedModelInfo = { ...updatedModelInfo, team_id: values.team_id };
+        updatedModelInfo = applyCostMargin(updatedModelInfo, values.cost_margin_percent);
         updatedModelInfo = applyPtuModelInfo(updatedModelInfo, values, ptuCostAttributionEnabled);
       } catch (e) {
         toast.fromError(t("modelInfoView.toasts.invalidModelInfo"));

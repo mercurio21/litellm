@@ -37,6 +37,7 @@ import VectorStoreSelector from "./vector_store_management/VectorStoreSelector";
 import { formatPtuUtcDisplay } from "../utils/ptuDatetime";
 import { PTU_COUNT_FIELD, PTU_END_FIELD, PTU_RATE_FIELD, PTU_START_FIELD } from "../utils/ptuValidation";
 import { codeSamples } from "@/i18n/untranslated/codeSamples";
+import { costMarginToPercent } from "@/utils/costMargin";
 import { toModelEditFormValues } from "./model-edit/mapper";
 import {
   buildModelEditSchema,
@@ -304,6 +305,13 @@ const ModelInfoEditForm: React.FC<ModelInfoEditFormProps> = ({
               "output_cost",
               t("modelInfoEditForm.fields.outputCost.label"),
               t("modelInfoEditForm.fields.outputCost.placeholder"),
+            )}
+
+            {numberField(
+              "cost_margin_percent",
+              t("modelInfoEditForm.fields.costMargin.label"),
+              t("modelInfoEditForm.fields.costMargin.placeholder"),
+              costMarginToPercent(localModelData.model_info?.cost_margin)?.toString(),
             )}
 
             {ptuCostAttributionEnabled &&

@@ -1880,6 +1880,8 @@ def update_db_model(
                 merged_litellm_params.pop(field, None)
         for field in _explicitly_cleared_ptu_fields(updated_patch.model_info):
             merged_model_info.pop(field, None)
+        if "cost_margin" in updated_patch.model_info.model_fields_set and updated_patch.model_info.cost_margin is None:
+            merged_model_info.pop("cost_margin", None)
 
     for field in _param_keys_to_remove(updated_patch):
         merged_litellm_params.pop(field, None)

@@ -21419,6 +21419,10 @@
   "modelInfoEditForm": {
     "notSet": "Not Set",
     "fields": {
+      "costMargin": {
+        "label": "Margin (%)",
+        "placeholder": "50 = price x1.5. Blank: the provider margin applies"
+      },
       "ptuCount": {
         "label": "PTU Count",
         "placeholder": "e.g. 15"
@@ -21551,6 +21555,7 @@
       }
     },
     "validation": {
+      "costMarginRange": "Margin must be between 0 and {{max}} percent",
       "priceNonNegative": "Enter a price of 0 or more",
       "invalidJson": "Please enter a valid JSON object",
       "ptuCountRange": "PTU Count must be a whole number between 1 and {{max}}",

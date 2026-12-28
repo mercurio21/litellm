@@ -1,4 +1,5 @@
 import { editableModelExtraParams } from "@/utils/modelEditParams";
+import { costMarginToPercent } from "@/utils/costMargin";
 import { utcIsoToPickerValue } from "@/utils/ptuDatetime";
 import type { ModelEditFormValues } from "./schema";
 
@@ -27,6 +28,7 @@ export const toModelEditFormValues = (localModelData: any, isWildcardModel: bool
     localModelData.litellm_params?.output_cost_per_token,
     localModelData.model_info?.output_cost_per_token,
   ),
+  cost_margin_percent: costMarginToPercent(localModelData.model_info?.cost_margin),
   ptu_count: localModelData.model_info?.ptu_count ?? null,
   cost_per_ptu_per_hour: localModelData.model_info?.cost_per_ptu_per_hour ?? null,
   ptu_effective_from: utcIsoToPickerValue(localModelData.model_info?.ptu_effective_from),

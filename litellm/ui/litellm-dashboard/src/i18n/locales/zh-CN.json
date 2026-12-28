@@ -21027,6 +21027,10 @@
   "modelInfoEditForm": {
     "notSet": "未设置",
     "fields": {
+      "costMargin": {
+        "label": "加价（%）",
+        "placeholder": "50 = 价格 x1.5，留空则使用提供商加价"
+      },
       "ptuCount": {
         "label": "PTU 数量",
         "placeholder": "例如 15"
@@ -21159,6 +21163,7 @@
       }
     },
     "validation": {
+      "costMarginRange": "加价必须在 0 到 {{max}} 之间",
       "priceNonNegative": "请输入大于或等于 0 的价格。",
       "invalidJson": "请输入有效的 JSON 对象",
       "ptuCountRange": "PTU 数量必须是 1 到 {{max}} 之间的整数",
