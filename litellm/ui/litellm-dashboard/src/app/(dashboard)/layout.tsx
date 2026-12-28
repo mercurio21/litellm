@@ -1,6 +1,6 @@
 "use client";
 
-import React, { Suspense, useState, useRef, useEffect } from "react";
+import React, { Suspense, useState, useRef, useEffect, useEffectEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { DashboardHeader } from "@/components/DashboardHeader";
 import Navbar from "@/components/navbar";
@@ -182,11 +182,15 @@ const CUSTOMER_PORTAL_SEGMENTS = new Set(["customers", "apps", "app-groups"]);
 function useDashboardPluginMode(routeSegment: string, isControlPlane: boolean) {
   const { mode, setMode } = usePluginMode();
   const isPortalRoute = CUSTOMER_PORTAL_SEGMENTS.has(routeSegment);
-  useEffect(() => {
+  const syncModeWithRoute = useEffectEvent(() => {
     if (isControlPlane) return;
     if (isPortalRoute && mode !== "customer-portal") setMode("customer-portal");
     if (!isPortalRoute && mode === "customer-portal") setMode("ai-gateway");
-  }, [isControlPlane, isPortalRoute, mode, setMode]);
+  });
+  // Only a route change picks the mode: reacting to the mode too would undo a plugin chosen on a portal page.
+  useEffect(() => {
+    syncModeWithRoute();
+  }, [isControlPlane, isPortalRoute]);
   return mode;
 }
 
