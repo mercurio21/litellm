@@ -107,6 +107,59 @@ def test_expired_and_foreign_names_are_not_served():
     assert not (ov.media_dir() / name).exists()
 
 
+WAN = {
+    "supported_durations": [2, 45],
+    "pricing_skus": {
+        "duration_seconds_480p": "0.05",
+        "duration_seconds_1080p": "0.2",
+        "input_video_seconds_480p": "0.05",
+        "input_video_seconds_1080p": "0.2",
+    },
+}
+FLUX = {
+    "supported_durations": [5, 20],
+    "pricing_skus": {
+        "cents_per_second_output_low_720p": "10",
+        "cents_per_second_reference_high_720p": "13",
+        "cents_per_second_reference_high_4k": "44",
+    },
+}
+HEYGEN = {"supported_durations": [5, 30], "pricing_skus": {"duration_seconds_2k": "0.075", "reference_input_images": "0.04"}}
+
+
+@pytest.mark.parametrize(
+    "entry, request_, cost",
+    [
+        (WAN, {"duration": 2, "resolution": "480p"}, 0.1),
+        (WAN, {"seconds": "2", "resolution": "480p"}, 0.1),
+        (WAN, {}, 45 * 0.2),
+        (WAN, {"duration": 2, "size": "854x480"}, 2 * 0.2),
+        (WAN, {"duration": 2, "resolution": "480p", "input_references": [video("https://x/a.mp4")]}, 2 * 0.05 + 45 * 0.05),
+        (WAN, {"duration": 2, "resolution": "480p", "task": "edit", "input_references": [video("u")]}, 90 * 0.05),
+        (FLUX, {"duration": 9, "resolution": "720p", "input_references": [IMAGE] * 4}, 9 * 0.13),
+        (FLUX, {"duration": 20, "resolution": "4K"}, 20 * 0.44),
+        (HEYGEN, {"duration": 5, "resolution": "2K", "input_references": [IMAGE, IMAGE]}, 5 * 0.075 + 2 * 0.04),
+    ],
+)
+def test_max_job_cost_takes_what_is_left_open_at_its_most_expensive(entry, request_, cost):
+    assert ov.max_job_cost(entry, request_) == pytest.approx(cost)
+
+
+@pytest.mark.parametrize(
+    "entry, request_",
+    [
+        ({"supported_durations": [5], "pricing_skus": {"video_tokens": "0.1"}}, {}),
+        ({"supported_durations": [5], "pricing_skus": {"something_new": "1"}}, {}),
+        ({"supported_durations": [5], "pricing_skus": {}}, {}),
+        ({"supported_durations": None, "pricing_skus": {"duration_seconds": "1"}}, {}),
+        (WAN, {"duration": 2, "resolution": "8k"}),
+    ],
+)
+def test_a_job_the_catalog_cannot_bound_is_unpriced(entry, request_):
+    with pytest.raises(ov.UnpricedVideo):
+        ov.max_job_cost(entry, request_)
+
+
 def test_catalog_lists_only_the_given_video_models_under_router_names(monkeypatch):
     async def catalog(_base):
         return {"alibaba/happywan": {"id": "alibaba/happywan", "supported_tasks": ["edit"]}}
