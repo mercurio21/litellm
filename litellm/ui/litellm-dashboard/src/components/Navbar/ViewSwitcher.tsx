@@ -152,7 +152,7 @@ export default function ViewSwitcher({ className, contentClassName, collapsed = 
       window.location.assign(uiHref(""));
       return;
     }
-    if (isLensRoute) router.push(uiHref(""));
+    if (isLensRoute || mode === CUSTOMER_PORTAL) router.push(uiHref(""));
   };
 
   const openLens = () => {

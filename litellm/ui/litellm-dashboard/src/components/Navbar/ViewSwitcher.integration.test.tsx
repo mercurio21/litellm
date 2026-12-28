@@ -132,6 +132,19 @@ describe("ViewSwitcher", () => {
     expect(pushMock).toHaveBeenCalledWith("/ui/api-keys");
   });
 
+  it("should leave the Customer Management route when a plugin is picked there", async () => {
+    state.pathname = "/ui/customers/";
+    state.plugins = [{ name: "metrics", display_name: "Metrics", url: "/metrics" }];
+    localStorage.setItem("litellm_plugin_mode", "customer-portal");
+    const user = userEvent.setup();
+    renderSwitcher();
+
+    await user.click(await screen.findByRole("button", { name: "Switch workspace, current: Customer Management" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Metrics" }));
+    expect(localStorage.getItem("litellm_plugin_mode")).toBe("metrics");
+    expect(pushMock).toHaveBeenCalledWith("/ui/");
+  });
+
   it("should open the existing Chat page until the new Chat is opted into", async () => {
     getUiSettingsMock.mockResolvedValue({ values: { enable_chat_ui: true } });
     const user = userEvent.setup();

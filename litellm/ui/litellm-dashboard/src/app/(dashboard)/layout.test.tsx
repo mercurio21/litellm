@@ -3,6 +3,7 @@ import { fireEvent, renderWithProviders as render, screen, waitFor, within } fro
 import { usePathname } from "next/navigation";
 import { AuthProvider } from "@/contexts/AuthContext";
 import { recordUiEvent } from "@/lib/telemetry/uiEvents";
+import { usePluginMode } from "@/contexts/PluginModeContext";
 import Layout from "./layout";
 
 const { replaceMock } = vi.hoisted(() => ({ replaceMock: vi.fn() }));
@@ -66,6 +67,9 @@ vi.mock("@/contexts/ThemeContext", () => ({
   ThemeProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 
+// The plugin view swaps the sidebar shell for the full Navbar, which is not under test here
+vi.mock("@/components/navbar", () => ({ default: () => null }));
+
 vi.mock("@/components/common_components/LoadingScreen", () => ({
   default: () => <div data-testid="loading-screen" />,
 }));
@@ -108,6 +112,7 @@ describe("(dashboard) Layout", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    localStorage.clear();
   });
 
   it("starts mobile navigation closed, opens a modal drawer and closes it from inside", async () => {
@@ -147,6 +152,32 @@ describe("(dashboard) Layout", () => {
       await waitFor(() => expect(localStorage.getItem("litellm_plugin_mode")).toBe("customer-portal"));
     },
   );
+
+  it("keeps a plugin picked on a Customer Management page while the route is still changing", async () => {
+    const PickPlugin = () => {
+      const { setMode } = usePluginMode();
+      return <button onClick={() => setMode("metrics")}>Pick plugin</button>;
+    };
+    vi.mocked(usePathname).mockReturnValue("/ui/customers/");
+    const dashboard = () => (
+      <AuthProvider>
+        <Layout>
+          <PickPlugin />
+        </Layout>
+      </AuthProvider>
+    );
+    const { rerender } = render(dashboard());
+    pendingUiConfig.resolve();
+    const pick = await screen.findByRole("button", { name: "Pick plugin" });
+    await waitFor(() => expect(localStorage.getItem("litellm_plugin_mode")).toBe("customer-portal"));
+
+    fireEvent.click(pick);
+    expect(await screen.findByText("Configure the plugin URL in settings")).toBeInTheDocument();
+    vi.mocked(usePathname).mockReturnValue("/ui/");
+    rerender(dashboard());
+    expect(screen.getByText("Configure the plugin URL in settings")).toBeInTheDocument();
+    expect(localStorage.getItem("litellm_plugin_mode")).toBe("metrics");
+  });
 
   it("records one page view per route segment, not per query change", async () => {
     const dashboard = () => (
