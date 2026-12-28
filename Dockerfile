@@ -31,6 +31,10 @@ COPY litellm/llms/gigachat/chat/transformation.py ${SP}/litellm/llms/gigachat/ch
 COPY litellm/llms/openrouter/text_to_speech/transformation.py ${SP}/litellm/llms/openrouter/text_to_speech/transformation.py
 COPY litellm/proxy/auth/litellm_license.py ${SP}/litellm/proxy/auth/litellm_license.py
 COPY litellm/proxy/management_endpoints/mcp_management_endpoints.py ${SP}/litellm/proxy/management_endpoints/mcp_management_endpoints.py
+COPY litellm/cost/shared/deployment_margin.py ${SP}/litellm/cost/shared/deployment_margin.py
+COPY litellm/litellm_core_utils/litellm_logging.py ${SP}/litellm/litellm_core_utils/litellm_logging.py
+COPY litellm/types/router.py ${SP}/litellm/types/router.py
+COPY litellm/proxy/management_endpoints/model_management_endpoints.py ${SP}/litellm/proxy/management_endpoints/model_management_endpoints.py
 COPY litellm/models/mcp_server.py ${SP}/litellm/models/mcp_server.py
 COPY litellm/proxy/mcp_server/discoverable_endpoints.py ${SP}/litellm/proxy/mcp_server/discoverable_endpoints.py
 COPY litellm/proxy/mcp_server/connect_ticket.py ${SP}/litellm/proxy/mcp_server/connect_ticket.py

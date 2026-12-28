@@ -26,6 +26,7 @@ from fastapi import Depends, HTTPException
 from fastapi.responses import FileResponse
 
 from litellm._logging import verbose_proxy_logger
+from litellm.cost.shared.deployment_margin import deployment_margin, parse_margin, with_margin
 from litellm.cost.shared.pricing_bridge import adjusted_cost
 from litellm.exceptions import BudgetExceededError, UnsupportedParamsError
 from litellm.integrations.custom_logger import CustomLogger
@@ -51,10 +52,15 @@ STATUS = {
 }  # fmt: skip
 
 
+def billed_cost(cost, model, margin):
+    """`cost` with the deployment's own margin, else with the one `cost_margin_config` sets for the provider."""
+    return with_margin(cost, margin).cost if margin else adjusted_cost(cost, PROVIDER, model).cost
+
+
 class OpenRouterVideoConfig(OpenAIVideoConfig):
     """The job is billed on completion, so create costs 0 and the completed status carries OpenRouter's price.
 
-    LiteLLM records `response_cost` as is, so `cost_margin_config` is applied here; usage keeps OpenRouter's own price.
+    LiteLLM records `response_cost` as is, so the margin is applied here; usage keeps OpenRouter's own price.
     """
 
     def get_supported_openai_params(self, model):
@@ -90,14 +96,14 @@ class OpenRouterVideoConfig(OpenAIVideoConfig):
     def transform_video_create_response(
         self, model, raw_response, logging_obj, custom_llm_provider=None, request_data=None
     ):
-        return self._video(raw_response, *(routed_video_models(logging_obj) or (model, None)))
+        return self._video(raw_response, logging_obj, *(routed_video_models(logging_obj) or (model, None)))
 
     def transform_video_status_retrieve_response(
         self, raw_response, logging_obj, custom_llm_provider=None, client=None
     ):
-        return self._video(raw_response, *polled_video_models(logging_obj))
+        return self._video(raw_response, logging_obj, *polled_video_models(logging_obj))
 
-    def _video(self, raw_response, model, served_model):
+    def _video(self, raw_response, logging_obj, model, served_model):
         try:
             job = raw_response.json()
             job_id, status = job["id"], STATUS[job["status"]]
@@ -115,7 +121,8 @@ class OpenRouterVideoConfig(OpenAIVideoConfig):
             error=error if status == "failed" else None,
             usage={"provider_reported_cost_usd": cost},
         )
-        video.hidden_params = {"response_cost": adjusted_cost(cost, PROVIDER, model).cost}
+        margin = deployment_margin(getattr(logging_obj, "litellm_params", None))
+        video.hidden_params = {"response_cost": billed_cost(cost, model, margin)}
         return video
 
     def _unsupported(self, *args, **kwargs):
@@ -357,7 +364,8 @@ async def job_price_limit(data: dict, router, team_id) -> float | None:
             if entry is None:
                 raise UnpricedVideo("the model is not in the OpenRouter catalog")
             data.update(default_fields(entry, data))
-            costs.append(adjusted_cost(max_job_cost(entry, data), PROVIDER, name).cost)
+            margin = parse_margin((deployment.get("model_info") or {}).get("cost_margin"))
+            costs.append(billed_cost(max_job_cost(entry, data), name, margin))
     return max(costs, default=None)
 
 

@@ -3,6 +3,7 @@ import type { TFunction } from "i18next";
 import { z } from "zod";
 import i18n from "@/i18n/i18n";
 import type { CacheControlInjectionPoint } from "@/components/add_model/cache_control_settings";
+import { MAX_COST_MARGIN_PERCENT, isValidCostMarginPercent } from "@/utils/costMargin";
 import { parseModelExtraParams } from "@/utils/modelEditParams";
 import {
   MAX_COST_PER_PTU_PER_HOUR,
@@ -50,6 +51,7 @@ const modelEditShape = {
   cache_read_cost: perMillionToPerToken,
   cache_write_cost: perMillionToPerToken,
   cache_write_cost_1h: perMillionToPerToken,
+  cost_margin_percent: scalar,
   ptu_count: scalar,
   cost_per_ptu_per_hour: scalar,
   ptu_effective_from: z.custom<Dayjs | null>().nullish(),
@@ -80,6 +82,13 @@ export const buildModelEditSchema = (
 
     if (parseModelExtraParams(values.litellm_extra_params) === null) {
       reject("litellm_extra_params", t("modelInfoEditForm.validation.invalidJson"));
+    }
+
+    if (!isValidCostMarginPercent(values.cost_margin_percent)) {
+      reject(
+        "cost_margin_percent",
+        t("modelInfoEditForm.validation.costMarginRange", { max: MAX_COST_MARGIN_PERCENT }),
+      );
     }
 
     // antd validates only mounted fields, and the PTU block does not render when the flag is off.

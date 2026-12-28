@@ -75,6 +75,7 @@ from litellm.cost.realtime.calculator import (
     RealtimeAPITokenUsageProcessor,
     ResponsesWebSocketTokenUsageProcessor,
 )
+from litellm.cost.shared.deployment_margin import deployment_margin, with_margin
 from litellm.cost.shared.finalization import FinalizedCost, PreparedCost
 from litellm.cost.shared.guardrail_cost import (
     bedrock_guardrail_trace,
@@ -1558,6 +1559,7 @@ class Logging(LiteLLMLoggingBaseClass):
         self.deferred_success_result: tuple[object, datetime.datetime, datetime.datetime] | None = None
         self.billed_token_rates: BilledTokenRates | None = None
         self._provider_reported_cost: float | None = None
+        self._deployment_margined: tuple[float, float] | None = None  # (cost before, cost after) deployment margin
         self._route_priced_cost: float | None = None
         self._route_prices: bool = False
 
@@ -3373,7 +3375,7 @@ class Logging(LiteLLMLoggingBaseClass):
         try:
             reported_cost: Final = self._provider_reported_cost
             route_cost: Final = self._route_priced_cost
-            response_cost: Final = (
+            priced_cost: Final = (
                 route_cost
                 if route_cost is not None
                 else reported_cost
@@ -3384,6 +3386,7 @@ class Logging(LiteLLMLoggingBaseClass):
                 and base_model is None
                 else litellm.response_cost_calculator(**response_cost_calculator_kwargs)
             )
+            response_cost: Final = self._with_deployment_margin(priced_cost)
 
             verbose_logger.debug("response_cost: %s", response_cost)
             additional_response_cost: Final[object] = self.model_call_details.get("additional_response_cost")
@@ -3423,6 +3426,33 @@ class Logging(LiteLLMLoggingBaseClass):
         return None
 
     _response_cost_calculator = response_cost_calculator
+
+    def _with_deployment_margin(self, cost: float | None) -> float | None:
+        """``cost`` with the deployment's ``model_info.cost_margin`` in place of the provider's margin."""
+        margin: Final = deployment_margin(getattr(self, "litellm_params", None))
+        if margin is None or cost is None:
+            return cost
+        breakdown: Final[CostBreakdown] = self.cost_breakdown or CostBreakdown()
+        recorded_total: Final = breakdown.get("total_cost")
+        # a cost the Rust route settled is read again on every pricing, over the breakdown margined here before
+        if self._deployment_margined is not None and self._deployment_margined == (cost, recorded_total):
+            return recorded_total
+        # a breakdown of another total is left from an earlier pricing and says nothing about this cost
+        own: Final[CostBreakdown] = breakdown if recorded_total == cost else CostBreakdown()
+        base: Final = cost - (own.get("margin_total_amount") or 0.0)
+        margined: Final = with_margin(base, margin)
+        self.cost_breakdown = CostBreakdown(
+            **{
+                "original_cost": base,
+                **own,
+                "total_cost": margined.cost,
+                "margin_percent": margined.percent,
+                "margin_fixed_amount": margined.fixed_amount,
+                "margin_total_amount": margined.total_amount,
+            }
+        )
+        self._deployment_margined = (cost, margined.cost)
+        return margined.cost
 
     def _a2a_agent_response_cost(self, cost_per_query: object) -> float | None:
         provider: Final[object] = self.model_call_details.get("custom_llm_provider")

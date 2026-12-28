@@ -73,6 +73,15 @@ def test_margin_is_charged_and_the_provider_price_is_kept(monkeypatch):
     assert result.usage["provider_reported_cost_usd"] == 0.5
 
 
+def test_deployment_margin_replaces_the_provider_one(monkeypatch):
+    monkeypatch.setattr(litellm, "cost_margin_config", {"openrouter_video": 3.0})
+    log = SimpleNamespace(litellm_params={"litellm_metadata": {"model_info": {"cost_margin": 1.0}}})
+    response = httpx.Response(200, json={"id": "job", "status": "completed", "usage": {"cost": 0.5}})
+    result = ov.video_config.transform_video_status_retrieve_response(response, log)
+    assert result.hidden_params["response_cost"] == 1.0
+    assert result.usage["provider_reported_cost_usd"] == 0.5
+
+
 def test_unexpected_answer_is_a_502():
     with pytest.raises(ov.OpenRouterException) as e:
         ov.video_config.transform_video_status_retrieve_response(httpx.Response(200, json={"id": "job"}), LOG)
@@ -189,6 +198,18 @@ def test_an_open_request_is_priced_and_sent_as_a_short_video(monkeypatch):
     data = {"model": "video/wan", "prompt": "p"}
     assert asyncio.run(ov.job_price_limit(data, router, None)) == pytest.approx(5 * 0.05 * 2)
     assert data["duration"] == 5 and data["resolution"] == "480p"
+
+
+def test_hold_uses_the_deployment_margin(monkeypatch):
+    async def catalog(_base):
+        return {"alibaba/happywan": WAN}
+
+    monkeypatch.setattr(ov, "openrouter_catalog", catalog)
+    monkeypatch.setattr(litellm, "cost_margin_config", {"openrouter_video": 3.0})
+    deployment = {"litellm_params": {"model": "openrouter_video/alibaba/happywan"}, "model_info": {"cost_margin": 1.0}}
+    router = SimpleNamespace(get_model_list=lambda model_name, team_id: [deployment])
+    data = {"model": "video/wan", "prompt": "p", "duration": 2, "resolution": "480p"}
+    assert asyncio.run(ov.job_price_limit(data, router, None)) == pytest.approx(2 * 0.05 * 2)
 
 
 def test_reference_prices_count_only_with_references():

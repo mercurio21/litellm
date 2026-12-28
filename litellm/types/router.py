@@ -46,6 +46,7 @@ from typing_extensions import Protocol, ReadOnly, Required, TypedDict, runtime_c
 
 from litellm._logging import verbose_logger
 from litellm._uuid import uuid
+from litellm.cost.shared.deployment_margin import DeploymentMargin
 from litellm.litellm_core_utils.completion_timeout import CompletionTimeout
 from litellm.litellm_core_utils.core_helpers import normalize_drop_params
 from litellm.litellm_core_utils.provider_affinity import validate_provider_affinity_header_name
@@ -321,6 +322,8 @@ class ModelInfo(MirroredPricingParams):
 
     base_model: str | None = None  # specify if the base model is azure/gpt-3.5-turbo etc for accurate cost tracking
     pricing_provider: str | None = None  # provider whose cost-map rows price this deployment, else custom_llm_provider
+    # replaces the provider's cost_margin_config for this deployment, 0.5 = +50%
+    cost_margin: DeploymentMargin | None = None
     tier: Literal["free", "paid"] | None = None
 
     """
