@@ -134,6 +134,27 @@ def test_upstream_callback_follows_public_base():
     assert ct.upstream_callback_url(site, "https://gw") == "https://agenthermes.ru/connect/callback"
 
 
+@pytest.mark.parametrize(
+    "value, accepted",
+    [
+        ("http://127.0.0.1:8765/callback", True),
+        ("https://127.0.0.1:8765/callback", False),
+        ("http://127.0.0.1/callback", False),
+        ("http://127.0.0.1:8765", False),
+        ("http://127.0.0.1:bad/callback", False),
+        ("http://127.0.0.1:8765@evil.test/callback", False),
+        ("http://127.0.0.1.evil.test:8765/callback", False),
+        ("http://127.0.0.1:8765/callback?x=1", False),
+        (42, False),
+    ],
+)
+def test_loopback_callback_overrides_public_site(value, accepted):
+    site = "https://agenthermes.ru/connect"
+    server = _oauth_server({"public_connect_base": site, "loopback_callback_url": value})
+    assert ct.upstream_callback_url(server, "https://gw") == (value if accepted else f"{site}/callback")
+    assert ct.public_connect_base(server) == site
+
+
 def test_oauth_connect_link_starts_on_public_site(monkeypatch):
     import asyncio
     import sys

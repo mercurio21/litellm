@@ -166,8 +166,37 @@ def public_connect_base(server: object) -> str | None:
     return value
 
 
+LOOPBACK_CALLBACK_KEY: Final = "loopback_callback_url"
+
+
+def loopback_callback_url(server: object) -> str | None:
+    """``mcp_info.loopback_callback_url``: the redirect_uri for upstreams that register loopback clients only.
+
+    Nothing listens there. The browser stops on that address and the person pastes it into the public
+    connect site, which hands ``code`` and ``state`` to ``/callback``. Only ``http://127.0.0.1:<port>/<path>``
+    is honored, so the code can never be sent to another host.
+    """
+    from urllib.parse import urlparse
+
+    info: Final = getattr(server, "mcp_info", None)
+    raw: Final = info.get(LOOPBACK_CALLBACK_KEY) if isinstance(info, dict) else None
+    if not isinstance(raw, str):
+        return None
+    try:
+        parsed: Final = urlparse(raw)
+        port: Final = parsed.port
+    except ValueError:
+        return None
+    if not port or raw != f"http://127.0.0.1:{port}{parsed.path}" or not parsed.path.startswith("/"):
+        return None
+    return raw
+
+
 def upstream_callback_url(server: object, gateway_base_url: str) -> str:
-    """The redirect_uri sent upstream: the public site's callback when configured, else the gateway's."""
+    """The redirect_uri sent upstream: a loopback override, else the public site's callback, else the gateway's."""
+    loopback: Final = loopback_callback_url(server)
+    if loopback:
+        return loopback
     base: Final = public_connect_base(server)
     return f"{base}/callback" if base else f"{gateway_base_url}/callback"
 
