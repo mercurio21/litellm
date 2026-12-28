@@ -121,6 +121,7 @@ FLUX = {
     "pricing_skus": {
         "cents_per_second_output_low_720p": "10",
         "cents_per_second_reference_high_720p": "13",
+        "cents_per_second_output_high_4k": "41",
         "cents_per_second_reference_high_4k": "44",
     },
 }
@@ -137,7 +138,7 @@ HEYGEN = {"supported_durations": [5, 30], "pricing_skus": {"duration_seconds_2k"
         (WAN, {"duration": 2, "resolution": "480p", "input_references": [video("https://x/a.mp4")]}, 2 * 0.05 + 45 * 0.05),
         (WAN, {"duration": 2, "resolution": "480p", "task": "edit", "input_references": [video("u")]}, 90 * 0.05),
         (FLUX, {"duration": 9, "resolution": "720p", "input_references": [IMAGE] * 4}, 9 * 0.13),
-        (FLUX, {"duration": 20, "resolution": "4K"}, 20 * 0.44),
+        (FLUX, {"duration": 20, "resolution": "4K"}, 20 * 0.41),
         (HEYGEN, {"duration": 5, "resolution": "2K", "input_references": [IMAGE, IMAGE]}, 5 * 0.075 + 2 * 0.04),
     ],
 )
@@ -158,6 +159,40 @@ def test_max_job_cost_takes_what_is_left_open_at_its_most_expensive(entry, reque
 def test_a_job_the_catalog_cannot_bound_is_unpriced(entry, request_):
     with pytest.raises(ov.UnpricedVideo):
         ov.max_job_cost(entry, request_)
+
+
+@pytest.mark.parametrize(
+    "request_, fields",
+    [
+        ({}, {"duration": 5, "resolution": "768p"}),
+        ({"duration": None, "resolution": "480p"}, {"duration": 5}),
+        ({"seconds": "9", "size": "854x480"}, {}),
+        ({"extra_body": {"duration": 9, "resolution": "2K"}}, {}),
+        ({"task": "edit"}, {}),
+    ],
+)
+def test_default_fields_fill_only_what_is_left_open(request_, fields):
+    entry = {"supported_durations": [4, 5, 30], "supported_resolutions": ["480p", "768p", "1080p", "2K"]}
+    assert ov.default_fields(entry, request_) == fields
+
+
+def test_an_open_request_is_priced_and_sent_as_a_short_video(monkeypatch):
+    entry = {**WAN, "supported_durations": [2, 5, 45], "supported_resolutions": ["480p", "1080p"]}
+
+    async def catalog(_base):
+        return {"alibaba/happywan": entry}
+
+    monkeypatch.setattr(ov, "openrouter_catalog", catalog)
+    monkeypatch.setattr(litellm, "cost_margin_config", {"openrouter_video": 1.0})
+    deployment = {"litellm_params": {"model": "openrouter_video/alibaba/happywan"}}
+    router = SimpleNamespace(get_model_list=lambda model_name, team_id: [deployment])
+    data = {"model": "video/wan", "prompt": "p"}
+    assert asyncio.run(ov.job_price_limit(data, router, None)) == pytest.approx(5 * 0.05 * 2)
+    assert data["duration"] == 5 and data["resolution"] == "480p"
+
+
+def test_reference_prices_count_only_with_references():
+    assert ov.max_job_cost(FLUX, {"duration": 5, "resolution": "720p"}) == pytest.approx(5 * 0.10)
 
 
 def test_catalog_lists_only_the_given_video_models_under_router_names(monkeypatch):
