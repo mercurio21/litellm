@@ -4261,6 +4261,26 @@
     }
   },
   "costTracking": {
+    "modelMargins": {
+      "title": "模型加价",
+      "description": "替代该模型的提供商加价。50% = 价格 x1.5。留空则使用提供商加价。",
+      "search": "搜索模型",
+      "selectShown": "选择当前显示的模型（{{count}}）",
+      "select": "选择 {{name}}",
+      "percentFor": "{{name}} 的加价百分比",
+      "bulkPercent": "所选模型的加价百分比",
+      "apply": "应用到所选（{{count}}）",
+      "clear": "清除加价",
+      "model": "模型",
+      "notSet": "未设置",
+      "configOwned": "在 config.yaml 中定义，请在其中编辑",
+      "empty": "未找到模型",
+      "loadFailed": "模型加载失败",
+      "toasts": {
+        "updated": "加价已保存，模型数：{{count}}",
+        "failed": "以下模型的加价未保存：{{names}}"
+      }
+    },
     "settings": {
       "docsLinks": {
         "customPricing": "模型自定义定价",

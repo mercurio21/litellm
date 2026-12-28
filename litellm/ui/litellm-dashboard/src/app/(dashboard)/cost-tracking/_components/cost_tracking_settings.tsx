@@ -22,6 +22,7 @@ import { CostTrackingSettingsProps } from "./types";
 import ProviderDiscountTable from "./provider_discount_table";
 import AddProviderForm from "./add_provider_form";
 import ProviderMarginTable from "./provider_margin_table";
+import ModelMarginTable from "./ModelMarginTable";
 import AddMarginForm from "./add_margin_form";
 import PricingCalculator from "./pricing_calculator/index";
 import { DocsMenu } from "@/components/DocsMenu";
@@ -337,6 +338,7 @@ const CostTrackingSettings: React.FC<CostTrackingSettingsProps> = ({ userID, use
                     <p className="text-muted-foreground text-sm">{t("costTracking.settings.margins.emptyHint")}</p>
                   </div>
                 )}
+                <ModelMarginTable accessToken={accessToken} />
               </div>
             </CollapsibleContent>
           </Collapsible>

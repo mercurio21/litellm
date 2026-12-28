@@ -4541,6 +4541,26 @@
     }
   },
   "costTracking": {
+    "modelMargins": {
+      "title": "Model margins",
+      "description": "Replaces the provider margin for this model. 50% = price x1.5. Leave blank to use the provider margin.",
+      "search": "Search models",
+      "selectShown": "Select shown ({{count}})",
+      "select": "Select {{name}}",
+      "percentFor": "Margin percent for {{name}}",
+      "bulkPercent": "Margin percent for selected models",
+      "apply": "Apply to selected ({{count}})",
+      "clear": "Clear margin",
+      "model": "Model",
+      "notSet": "Not set",
+      "configOwned": "Defined in config.yaml, edit it there",
+      "empty": "No models found",
+      "loadFailed": "Failed to load models",
+      "toasts": {
+        "updated": "Margin saved, models: {{count}}",
+        "failed": "Margin not saved for: {{names}}"
+      }
+    },
     "settings": {
       "docsLinks": {
         "customPricing": "Custom pricing for models",
