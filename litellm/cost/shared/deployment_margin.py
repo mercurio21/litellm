@@ -1,7 +1,9 @@
-"""The margin a deployment sets for itself in ``model_info.cost_margin``.
+"""The margin of a deployment: its own ``model_info.cost_margin``, else the one of its access group.
 
 Same format as one ``cost_margin_config`` value: ``0.5`` is +50%, or ``{"percentage": 0.5, "fixed_amount": 0.001}``.
-It replaces the provider's margin and, unlike it, also applies to a cost the provider reported itself.
+Access groups are priced in ``litellm_settings.access_group_margin_config``: ``{"images": 1.0}``. Margins never add
+up: the deployment's own one wins over the group's, and of several priced groups the highest percentage wins.
+Both replace the provider's margin and, unlike it, also apply to a cost the provider reported itself.
 """
 
 from collections.abc import Mapping
@@ -9,6 +11,7 @@ from typing import Annotated, Final, NamedTuple
 
 from pydantic import BaseModel, ConfigDict, Field, StrictFloat, StrictInt, TypeAdapter, ValidationError, model_validator
 
+import litellm
 from litellm._logging import verbose_logger
 
 MarginRate = Annotated[StrictInt | StrictFloat, Field(ge=0, le=10)]
@@ -44,19 +47,40 @@ def parse_margin(value: object) -> CostMargin | None:
     try:
         margin: Final = _MARGIN.validate_python(value)
     except ValidationError as e:
-        verbose_logger.error("Ignoring an invalid model_info.cost_margin: %s", e)
+        verbose_logger.error("Ignoring an invalid cost margin: %s", e)
         return None
     return margin if isinstance(margin, CostMargin) else CostMargin(percentage=margin)
 
 
+def access_group_margin(groups: object) -> CostMargin | None:
+    configured: Final = getattr(litellm, "access_group_margin_config", None)
+    if not isinstance(configured, Mapping) or not isinstance(groups, (list, tuple)):
+        return None
+    margins: Final = tuple(parse_margin(configured.get(group)) for group in groups if isinstance(group, str))
+    return max(
+        (margin for margin in margins if margin is not None),
+        key=lambda margin: (margin.percentage, margin.fixed_amount),
+        default=None,
+    )
+
+
+def model_info_margin(model_info: object) -> CostMargin | None:
+    """The margin set for the deployment itself (0 counts as set), else the margin of its access group."""
+    if not isinstance(model_info, Mapping):
+        return None
+    if model_info.get("cost_margin") is not None:
+        return parse_margin(model_info["cost_margin"])
+    return access_group_margin(model_info.get("access_groups"))
+
+
 def deployment_margin(litellm_params: object) -> CostMargin | None:
-    """The margin of the deployment the router sent this call to, ``None`` when it sets none."""
+    """The margin of the deployment the router sent this call to, ``None`` when it and its groups set none."""
     params: Final = litellm_params if isinstance(litellm_params, Mapping) else {}
     for key in ("litellm_metadata", "metadata"):
         metadata = params.get(key)
-        info = metadata.get("model_info") if isinstance(metadata, Mapping) else None
-        if isinstance(info, Mapping) and info.get("cost_margin") is not None:
-            return parse_margin(info["cost_margin"])
+        margin = model_info_margin(metadata.get("model_info")) if isinstance(metadata, Mapping) else None
+        if margin is not None:
+            return margin
     return None
 
 

@@ -4261,9 +4261,18 @@
     }
   },
   "costTracking": {
+    "groupMargins": {
+      "title": "访问组加价",
+      "description": "适用于该组的所有模型，包括新模型。替代提供商加价。模型自身的加价优先。",
+      "group": "访问组",
+      "models": "模型数：{{total}}，其中有自身加价：{{own}}",
+      "updated": "已保存 {{name}} 的加价",
+      "empty": "未找到访问组",
+      "loadFailed": "访问组加价加载失败"
+    },
     "modelMargins": {
       "title": "模型加价",
-      "description": "替代该模型的提供商加价。50% = 价格 x1.5。留空则使用提供商加价。",
+      "description": "替代该模型的访问组加价和提供商加价。50% = 价格 x1.5。留空则使用访问组加价。",
       "search": "搜索模型",
       "selectShown": "选择当前显示的模型（{{count}}）",
       "select": "选择 {{name}}",
@@ -4279,6 +4288,11 @@
       "toasts": {
         "updated": "加价已保存，模型数：{{count}}",
         "failed": "以下模型的加价未保存：{{names}}"
+      },
+      "source": {
+        "model": "在模型上设置",
+        "group": "来自访问组 {{name}}",
+        "provider": "来自提供商 {{name}}"
       }
     },
     "settings": {

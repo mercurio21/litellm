@@ -7,6 +7,8 @@ GET /config/cost_discount_config - Get current cost discount configuration
 PATCH /config/cost_discount_config - Update cost discount configuration
 GET /config/cost_margin_config - Get current cost margin configuration
 PATCH /config/cost_margin_config - Update cost margin configuration
+GET /config/access_group_margin_config - Get the margins of model access groups
+PATCH /config/access_group_margin_config - Replace the margins of model access groups
 POST /cost/estimate - Estimate cost for a given model and token counts
 """
 
@@ -20,6 +22,7 @@ import litellm
 from litellm._internal_context import current_billing_time, pinned_billing_time
 from litellm._logging import verbose_proxy_logger
 from litellm.cost.entry import completion_cost
+from litellm.cost.shared.deployment_margin import DeploymentMargin
 from litellm.cost.shared.model_resolution import base_model_for_pricing
 from litellm.litellm_core_utils.cost_discount import parse_cost_discount_key
 from litellm.proxy._types import (
@@ -507,6 +510,77 @@ async def update_cost_margin_config(
             status_code=500,
             detail={"error": f"Failed to update cost margin config: {e}"},
         )
+
+
+class AccessGroupMarginResponse(LiteLLMBaseModel):
+    values: dict[str, DeploymentMargin]
+    editable: bool
+
+
+@router.get(
+    "/config/access_group_margin_config",
+    tags=("Cost Tracking",),
+    dependencies=(Depends(user_api_key_auth),),
+    response_model=AccessGroupMarginResponse,
+    response_model_exclude_unset=True,
+)
+async def get_access_group_margin_config() -> AccessGroupMarginResponse:
+    from litellm.proxy.proxy_server import proxy_config
+
+    return AccessGroupMarginResponse(
+        values=getattr(litellm, "access_group_margin_config", None) or {},
+        editable=proxy_config.litellm_settings.source("access_group_margin_config") != "config",
+    )
+
+
+@router.patch(
+    "/config/access_group_margin_config",
+    tags=("Cost Tracking",),
+    dependencies=(Depends(user_api_key_auth),),
+    response_model=AccessGroupMarginResponse,
+    response_model_exclude_unset=True,
+)
+async def update_access_group_margin_config(
+    access_group_margin_config: dict[str, DeploymentMargin],
+) -> AccessGroupMarginResponse:
+    """
+    Replace the margins of model access groups, e.g. `{"images": 1.0}` = +100% on every model of the group.
+
+    A margin set on the model itself wins over the one of its group, which wins over the provider's.
+    """
+    from litellm.proxy.proxy_server import DB_RECONCILE_LOCK, prisma_client, proxy_config, store_model_in_db
+
+    if prisma_client is None:
+        raise HTTPException(status_code=500, detail={"error": CommonProxyErrors.db_not_connected_error.value})
+    if store_model_in_db is not True:
+        raise HTTPException(
+            status_code=500,
+            detail={"error": "Set `'STORE_MODEL_IN_DB='True'` in your env to enable this feature."},
+        )
+    if any(not group.strip() for group in access_group_margin_config):
+        raise HTTPException(status_code=400, detail={"error": "Access group name cannot be empty"})
+    if proxy_config.litellm_settings.source("access_group_margin_config") == "config":
+        raise HTTPException(
+            status_code=400, detail={"error": "access_group_margin_config is set in config.yaml, edit it there"}
+        )
+
+    values: Final = {
+        group: margin if isinstance(margin, (int, float)) else margin.model_dump(exclude_unset=True)
+        for group, margin in access_group_margin_config.items()
+    }
+    try:
+        async with DB_RECONCILE_LOCK:
+            config: Final = await proxy_config.get_config()
+            if "litellm_settings" not in config:
+                config["litellm_settings"] = {}
+            config["litellm_settings"]["access_group_margin_config"] = values
+            await proxy_config.save_config(new_config=config)
+            setattr(litellm, "access_group_margin_config", values)  # noqa: B010  # not declared in litellm/__init__
+    except Exception as e:  # noqa: BLE001  # any config persistence failure must surface as a 500 response, not a crash
+        verbose_proxy_logger.error("Error updating access_group_margin_config: %s", e)
+        raise HTTPException(status_code=500, detail={"error": f"Failed to update access group margins: {e!s}"})
+    verbose_proxy_logger.info("Updated access_group_margin_config: %s", values)
+    return AccessGroupMarginResponse(values=access_group_margin_config, editable=True)
 
 
 class BlockUnpricedModelsRequest(LiteLLMBaseModel):

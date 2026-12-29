@@ -26,7 +26,7 @@ from fastapi import Depends, HTTPException
 from fastapi.responses import FileResponse
 
 from litellm._logging import verbose_proxy_logger
-from litellm.cost.shared.deployment_margin import deployment_margin, parse_margin, with_margin
+from litellm.cost.shared.deployment_margin import deployment_margin, model_info_margin, with_margin
 from litellm.cost.shared.pricing_bridge import adjusted_cost
 from litellm.exceptions import BudgetExceededError, UnsupportedParamsError
 from litellm.integrations.custom_logger import CustomLogger
@@ -53,7 +53,7 @@ STATUS = {
 
 
 def billed_cost(cost, model, margin):
-    """`cost` with the deployment's own margin, else with the one `cost_margin_config` sets for the provider."""
+    """`cost` with the margin of the deployment or its group, else with the provider's `cost_margin_config`."""
     return with_margin(cost, margin).cost if margin else adjusted_cost(cost, PROVIDER, model).cost
 
 
@@ -364,7 +364,7 @@ async def job_price_limit(data: dict, router, team_id) -> float | None:
             if entry is None:
                 raise UnpricedVideo("the model is not in the OpenRouter catalog")
             data.update(default_fields(entry, data))
-            margin = parse_margin((deployment.get("model_info") or {}).get("cost_margin"))
+            margin = model_info_margin(deployment.get("model_info"))
             costs.append(billed_cost(max_job_cost(entry, data), name, margin))
     return max(costs, default=None)
 

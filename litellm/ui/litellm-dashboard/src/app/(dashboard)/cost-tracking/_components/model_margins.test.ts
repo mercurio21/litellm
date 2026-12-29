@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { filterModelMarginRows, formatModelMargin, marginPatch, toModelMarginRows } from "./model_margins";
+import {
+  effectiveMargin,
+  filterModelMarginRows,
+  formatModelMargin,
+  marginPatch,
+  toAccessGroupRows,
+  toModelMarginRows,
+} from "./model_margins";
 
 const entry = (id: string, name: string, info = {}) => ({
   model_name: name,
@@ -31,6 +38,33 @@ describe("model margins", () => {
     expect(formatModelMargin(0)).toBe("0% (x1)");
     expect(formatModelMargin({ percentage: 1, fixed_amount: 0.001 })).toBe("100% (x2) + $0.001");
     expect(formatModelMargin(undefined)).toBeNull();
+  });
+
+  it("takes the margin of the model, then the highest group, then the provider", () => {
+    const groups = { images: 1, extra: { percentage: 1, fixed_amount: 0.01 }, low: 0.2 };
+    const source = (info: object, providers = {}) => {
+      const [row] = toModelMarginRows([entry("a", "a", info)]);
+      const found = effectiveMargin(row, groups, providers);
+      return found && [found.source, found.name];
+    };
+    const access_groups = ["low", "images", "extra"];
+    expect(source({ cost_margin: 0, access_groups })).toEqual(["model", "a"]);
+    expect(source({ access_groups }, { vendor: 3 })).toEqual(["group", "extra"]);
+    expect(source({ access_groups: ["basic"] }, { vendor: 0, global: 3 })).toEqual(["provider", "vendor"]);
+    expect(source({}, { global: 3 })).toEqual(["provider", "global"]);
+    expect(source({ access_groups: ["basic"] })).toBeNull();
+  });
+
+  it("lists every group of the models and every priced group", () => {
+    const models = toModelMarginRows([
+      entry("a", "a", { access_groups: ["images"], cost_margin: 0 }),
+      entry("b", "b", { access_groups: ["images", "basic"] }),
+    ]);
+    expect(toAccessGroupRows(models, { images: 1, gone: 2 })).toEqual([
+      { group: "basic", models: 1, overridden: 0, margin: undefined },
+      { group: "gone", models: 0, overridden: 0, margin: 2 },
+      { group: "images", models: 2, overridden: 1, margin: 1 },
+    ]);
   });
 
   it("sends only the margin, null when blank, and keeps a fixed amount", () => {

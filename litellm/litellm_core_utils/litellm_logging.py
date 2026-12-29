@@ -3428,7 +3428,7 @@ class Logging(LiteLLMLoggingBaseClass):
     _response_cost_calculator = response_cost_calculator
 
     def _with_deployment_margin(self, cost: float | None) -> float | None:
-        """``cost`` with the deployment's ``model_info.cost_margin`` in place of the provider's margin."""
+        """``cost`` with the margin of the deployment or its access group in place of the provider's."""
         margin: Final = deployment_margin(getattr(self, "litellm_params", None))
         if margin is None or cost is None:
             return cost

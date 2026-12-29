@@ -200,13 +200,15 @@ def test_an_open_request_is_priced_and_sent_as_a_short_video(monkeypatch):
     assert data["duration"] == 5 and data["resolution"] == "480p"
 
 
-def test_hold_uses_the_deployment_margin(monkeypatch):
+@pytest.mark.parametrize("model_info", [{"cost_margin": 1.0}, {"access_groups": ["videos"]}])
+def test_hold_uses_the_margin_of_the_deployment_or_its_group(monkeypatch, model_info):
     async def catalog(_base):
         return {"alibaba/happywan": WAN}
 
     monkeypatch.setattr(ov, "openrouter_catalog", catalog)
     monkeypatch.setattr(litellm, "cost_margin_config", {"openrouter_video": 3.0})
-    deployment = {"litellm_params": {"model": "openrouter_video/alibaba/happywan"}, "model_info": {"cost_margin": 1.0}}
+    deployment = {"litellm_params": {"model": "openrouter_video/alibaba/happywan"}, "model_info": model_info}
+    monkeypatch.setattr(litellm, "access_group_margin_config", {"videos": 1.0}, raising=False)
     router = SimpleNamespace(get_model_list=lambda model_name, team_id: [deployment])
     data = {"model": "video/wan", "prompt": "p", "duration": 2, "resolution": "480p"}
     assert asyncio.run(ov.job_price_limit(data, router, None)) == pytest.approx(2 * 0.05 * 2)

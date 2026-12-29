@@ -1,7 +1,6 @@
 import React, { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { Check, SquarePen, X } from "lucide-react";
 import { modelKeys, useModelsInfo } from "@/app/(dashboard)/hooks/models/useModels";
 import { SimpleTable } from "@/components/common_components/simple_table";
 import { modelPatchUpdateCall } from "@/components/networking";
@@ -9,26 +8,33 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { toast } from "@/lib/toast";
-import { MAX_COST_MARGIN_PERCENT, costMarginToPercent, isValidCostMarginPercent } from "@/utils/costMargin";
+import { MAX_COST_MARGIN_PERCENT, isValidCostMarginPercent } from "@/utils/costMargin";
+import MarginPercentCell from "./MarginPercentCell";
 import {
+  MODELS_PAGE_SIZE,
   ModelMarginRow,
+  effectiveMargin,
   filterModelMarginRows,
   formatModelMargin,
   marginPatch,
   toModelMarginRows,
 } from "./model_margins";
+import { MarginConfig } from "./types";
+import { useAccessGroupMargins } from "./use_access_group_margins";
 
-const PAGE_SIZE = 1000;
+interface ModelMarginTableProps {
+  accessToken: string;
+  providerMargins: MarginConfig;
+}
 
-const ModelMarginTable: React.FC<{ accessToken: string }> = ({ accessToken }) => {
+const ModelMarginTable: React.FC<ModelMarginTableProps> = ({ accessToken, providerMargins }) => {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const { data, isLoading, isError } = useModelsInfo(1, PAGE_SIZE);
+  const { data, isLoading, isError } = useModelsInfo(1, MODELS_PAGE_SIZE);
+  const groupMargins = useAccessGroupMargins(accessToken);
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [bulkPercent, setBulkPercent] = useState("");
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editPercent, setEditPercent] = useState("");
   const [isSaving, setIsSaving] = useState(false);
 
   const shown = filterModelMarginRows(toModelMarginRows(data?.data ?? []), search);
@@ -68,10 +74,6 @@ const ModelMarginTable: React.FC<{ accessToken: string }> = ({ accessToken }) =>
     return true;
   };
 
-  const saveRow = async (row: ModelMarginRow) => {
-    if (await save([row], editPercent)) setEditingId(null);
-  };
-
   const saveSelected = async (percent: string) => {
     if (await save(targets, percent)) {
       setSelected(new Set());
@@ -80,68 +82,25 @@ const ModelMarginTable: React.FC<{ accessToken: string }> = ({ accessToken }) =>
   };
 
   const marginCell = (row: ModelMarginRow) => {
-    if (editingId !== row.id) {
-      return (
-        <div className="flex items-center justify-end gap-2">
-          <span className={row.margin == null ? "text-muted-foreground" : "font-medium"}>
-            {formatModelMargin(row.margin) ?? t("costTracking.modelMargins.notSet")}
-          </span>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={t("costTracking.marginTable.actions.edit", { name: row.name })}
-            disabled={!row.editable || isSaving}
-            onClick={() => {
-              setEditingId(row.id);
-              setEditPercent(costMarginToPercent(row.margin)?.toString() ?? "");
-            }}
-            className="cursor-pointer text-info hover:text-info/80"
-          >
-            <SquarePen className="size-5" />
-          </Button>
-        </div>
-      );
-    }
+    const effective = effectiveMargin(row, groupMargins.data?.values ?? {}, providerMargins);
     return (
-      <form
-        className="flex items-center justify-end gap-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void saveRow(row);
-        }}
+      <MarginPercentCell
+        name={row.name}
+        margin={row.margin}
+        disabled={!row.editable || isSaving}
+        onSave={(percent) => save([row], percent)}
       >
-        <Input
-          aria-label={t("costTracking.modelMargins.percentFor", { name: row.name })}
-          value={editPercent}
-          onChange={(event) => setEditPercent(event.target.value)}
-          disabled={isSaving}
-          placeholder="50"
-          className="w-20"
-          autoFocus
-        />
-        <span className="text-muted-foreground">%</span>
-        <Button
-          type="submit"
-          variant="ghost"
-          size="icon-sm"
-          aria-label={t("costTracking.marginTable.actions.save", { name: row.name })}
-          disabled={isSaving}
-          className="cursor-pointer text-success hover:text-success/80"
-        >
-          <Check className="size-5" />
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label={t("costTracking.marginTable.actions.cancel", { name: row.name })}
-          disabled={isSaving}
-          onClick={() => setEditingId(null)}
-          className="cursor-pointer text-muted-foreground hover:text-foreground"
-        >
-          <X className="size-5" />
-        </Button>
-      </form>
+        <div>
+          <p className={effective?.source === "model" ? "font-medium" : "text-muted-foreground"}>
+            {formatModelMargin(effective?.margin) ?? t("costTracking.modelMargins.notSet")}
+          </p>
+          {effective && (
+            <p className="text-xs text-muted-foreground">
+              {t(`costTracking.modelMargins.source.${effective.source}`, { name: effective.name })}
+            </p>
+          )}
+        </div>
+      </MarginPercentCell>
     );
   };
 
