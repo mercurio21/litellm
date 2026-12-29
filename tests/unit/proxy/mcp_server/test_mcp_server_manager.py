@@ -18399,7 +18399,7 @@ async def test_listing_before_a_first_tool_call_asks_the_upstream_even_when_the_
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("search", ("search_tool", "proxy_search_tool"))
-async def test_tool_search_asks_the_upstream_on_every_call_under_a_server_ttl(
+async def test_tool_search_reuses_the_cached_tool_list_under_a_server_ttl(
     search: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from litellm.proxy.mcp_server import operations, tool_search
@@ -18422,7 +18422,7 @@ async def test_tool_search_asks_the_upstream_on_every_call_under_a_server_ttl(
     with _mcp_upstream(upstream.respond):
         results: Final = [await searches[search]() for _ in range(2)]
     assert [result.is_error for result in results] == [False, False]
-    assert sum(method == "tools/list" for method, _auth in upstream.requests) == 2
+    assert sum(method == "tools/list" for method, _auth in upstream.requests) == 1
 
 
 @pytest.mark.asyncio
