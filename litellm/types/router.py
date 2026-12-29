@@ -322,7 +322,7 @@ class ModelInfo(MirroredPricingParams):
 
     base_model: str | None = None  # specify if the base model is azure/gpt-3.5-turbo etc for accurate cost tracking
     pricing_provider: str | None = None  # provider whose cost-map rows price this deployment, else custom_llm_provider
-    # replaces the provider's cost_margin_config for this deployment, 0.5 = +50%
+    # replaces access_group_margin_config and cost_margin_config for this deployment, 0.5 = +50%
     cost_margin: DeploymentMargin | None = None
     tier: Literal["free", "paid"] | None = None
 

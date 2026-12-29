@@ -34,6 +34,8 @@ COPY litellm/proxy/management_endpoints/mcp_management_endpoints.py ${SP}/litell
 COPY litellm/cost/shared/deployment_margin.py ${SP}/litellm/cost/shared/deployment_margin.py
 COPY litellm/litellm_core_utils/litellm_logging.py ${SP}/litellm/litellm_core_utils/litellm_logging.py
 COPY litellm/types/router.py ${SP}/litellm/types/router.py
+COPY litellm/proxy/management_endpoints/cost_tracking_settings.py ${SP}/litellm/proxy/management_endpoints/cost_tracking_settings.py
+COPY litellm/proxy/control_plane/proxy/dataplane_routes.json ${SP}/litellm/proxy/control_plane/proxy/dataplane_routes.json
 COPY litellm/proxy/management_endpoints/model_management_endpoints.py ${SP}/litellm/proxy/management_endpoints/model_management_endpoints.py
 COPY litellm/models/mcp_server.py ${SP}/litellm/models/mcp_server.py
 COPY litellm/proxy/mcp_server/discoverable_endpoints.py ${SP}/litellm/proxy/mcp_server/discoverable_endpoints.py

@@ -4541,9 +4541,18 @@
     }
   },
   "costTracking": {
+    "groupMargins": {
+      "title": "Access group margins",
+      "description": "Applies to every model of the group, new ones included. Replaces the provider margin. A margin set on the model itself wins.",
+      "group": "Access group",
+      "models": "Models: {{total}}, with their own margin: {{own}}",
+      "updated": "Margin saved for {{name}}",
+      "empty": "No access groups found",
+      "loadFailed": "Failed to load access group margins"
+    },
     "modelMargins": {
       "title": "Model margins",
-      "description": "Replaces the provider margin for this model. 50% = price x1.5. Leave blank to use the provider margin.",
+      "description": "Replaces the access group and provider margins for this model. 50% = price x1.5. Leave blank to use the group margin.",
       "search": "Search models",
       "selectShown": "Select shown ({{count}})",
       "select": "Select {{name}}",
@@ -4559,6 +4568,11 @@
       "toasts": {
         "updated": "Margin saved, models: {{count}}",
         "failed": "Margin not saved for: {{names}}"
+      },
+      "source": {
+        "model": "Set on the model",
+        "group": "From access group {{name}}",
+        "provider": "From provider {{name}}"
       }
     },
     "settings": {

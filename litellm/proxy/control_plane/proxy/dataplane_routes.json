@@ -154,6 +154,8 @@
 {"path": "/compliance/gdpr", "methods": ["POST"], "category": "management"},
 {"path": "/comprehendmedical", "methods": ["POST"], "category": "inference"},
 {"path": "/comprehendmedical/{operation}", "methods": ["POST"], "category": "inference"},
+{"path": "/config/access_group_margin_config", "methods": ["GET"], "category": "dataplane_local"},
+{"path": "/config/access_group_margin_config", "methods": ["PATCH"], "category": "dataplane_local"},
 {"path": "/config/block_requests_for_models_without_pricing", "methods": ["GET"], "category": "dataplane_local"},
 {"path": "/config/block_requests_for_models_without_pricing", "methods": ["PATCH"], "category": "dataplane_local"},
 {"path": "/config/callback/delete", "methods": ["POST"], "category": "dataplane_local"},
